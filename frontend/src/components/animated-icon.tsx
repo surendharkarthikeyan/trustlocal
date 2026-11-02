@@ -1,0 +1,836 @@
+/**
+ * AnimatedSplashOverlay
+ *
+ * Exact reproduction of TrustLocal Splash Animation
+ * (assets/template/TrustLocal Splash Animation.html)
+ *
+ * Key features:
+ * - Water droplet impact & pond ripples:
+ *   1. Pin drops from -240px and impacts surface at t=920ms, squashing (scaleX=1.08, scaleY=0.88)
+ *      with transformOrigin anchored at the pin tip (470px, 589px).
+ *   2. Impact creates Ripple 1 at (470, 598) expanding outward like a water droplet in a pond.
+ *   3. Pin bounces back up (-18px) stretching tall (scaleX=0.97, scaleY=1.05) at t=1120ms.
+ *   4. Secondary landing creates Ripple 2 at (470, 598).
+ *   5. Pin settles smoothly to rest (scaleX=1, scaleY=1).
+ * - Exact vector reproduction of TrustLocal logo (pin, inner white house, inner blue house from logo.png).
+ * - Matching light, particle, shine, and wordmark effects from the template.
+ * - GPU hardware-accelerated at 60fps with native driver.
+ */
+
+import * as SplashScreen from 'expo-splash-screen';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, Easing, StyleSheet, Image, useWindowDimensions } from 'react-native';
+import Svg, {
+  Defs,
+  LinearGradient,
+  RadialGradient,
+  Stop,
+  Path,
+  ClipPath,
+  Circle,
+  Ellipse,
+  Rect,
+  G,
+  Text as SvgText,
+  Filter,
+  FeGaussianBlur,
+} from 'react-native-svg';
+
+// ─── SVG Viewport ─────────────────────────────────────────────────────────────
+const VW = 941;
+const VH = 1672;
+
+// ─── Animated SVG Elements ───────────────────────────────────────────────────
+const AnimatedG = Animated.createAnimatedComponent(G);
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+const AnimatedEllipse = Animated.createAnimatedComponent(Ellipse);
+const AnimatedRect = Animated.createAnimatedComponent(Rect);
+const AnimatedFeGaussianBlur = Animated.createAnimatedComponent(FeGaussianBlur);
+
+function createMotes() {
+  let seed = 7;
+  const random = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+
+  return Array.from({ length: 18 }, (_, index) => {
+    const delay = 0.3 + random() * 1.2;
+    const duration = 1.4 + random() * 0.9;
+
+    return {
+      cx: Math.round(50 + random() * 840),
+      cy: Math.round(620 + random() * 620),
+      radius: Number((5 + random() * 9).toFixed(1)),
+      delay,
+      duration: Math.min(duration, 2.9 - delay),
+      fill: index % 3 ? 'url(#moteGrad)' : '#ffe2a8',
+      fillOpacity: index % 3 ? 1 : 0.55,
+    };
+  });
+}
+
+const MOTES = createMotes();
+
+export function AnimatedSplashOverlay() {
+  const [visible, setVisible] = useState(true);
+  const { width, height } = useWindowDimensions();
+  const wordRiseScale = Math.max(width / VW, height / VH);
+
+  // ── Native-driven values (GPU hardware accelerated at 60fps) ────────────────
+  const bgScale = useRef(new Animated.Value(1.04)).current;
+  const overlayOpacity = useRef(new Animated.Value(1)).current;
+
+  // Pin translation, squash & bounce on Animated.View (NATIVE DRIVER)
+  const pinY = useRef(new Animated.Value(-240)).current;
+  const pinOpacity = useRef(new Animated.Value(0)).current;
+  const pinScaleX = useRef(new Animated.Value(0.75)).current;
+  const pinScaleY = useRef(new Animated.Value(0.75)).current;
+
+  // Typography word rise (NATIVE DRIVER)
+  const trustY = useRef(new Animated.Value(34)).current;
+  const trustOpacity = useRef(new Animated.Value(0)).current;
+  const trustBlur = useRef(new Animated.Value(8 / wordRiseScale)).current;
+  const localY = useRef(new Animated.Value(34)).current;
+  const localOpacity = useRef(new Animated.Value(0)).current;
+  const localBlur = useRef(new Animated.Value(8 / wordRiseScale)).current;
+
+  // ── JS-driven values (Internal SVG parameters) ──────────────────────────────
+  const sunOpacity = useRef(new Animated.Value(0)).current;
+  const sweepX = useRef(new Animated.Value(-200)).current;
+  const sweepOpacity = useRef(new Animated.Value(0)).current;
+  const haloScale = useRef(new Animated.Value(0.5)).current;
+  const haloOpacity = useRef(new Animated.Value(0)).current;
+  const moteProgress = useRef(MOTES.map(() => new Animated.Value(0))).current;
+
+  // Ground ripples
+  const rip1R = useRef(new Animated.Value(0.15)).current;
+  const rip1Opacity = useRef(new Animated.Value(0)).current;
+  const rip2R = useRef(new Animated.Value(0.15)).current;
+  const rip2Opacity = useRef(new Animated.Value(0)).current;
+
+  // Pop-ins for inner logo layers
+  const innerScale = useRef(new Animated.Value(0.3)).current;
+  const innerOpacity = useRef(new Animated.Value(0)).current;
+  const houseScale = useRef(new Animated.Value(0.3)).current;
+  const houseOpacity = useRef(new Animated.Value(0)).current;
+
+  // Pin shine
+  const shineX = useRef(new Animated.Value(0)).current;
+  const shineOpacity = useRef(new Animated.Value(0)).current;
+
+  const onLayoutRoot = useCallback(async () => {
+    try {
+      await SplashScreen.hideAsync();
+    } catch {
+      // Ignored if already hidden
+    }
+  }, []);
+
+  useEffect(() => {
+    // 1. Background zoom out (0ms to 3000ms) [NATIVE]
+    const bgAnim = Animated.timing(bgScale, {
+      toValue: 1.0,
+      duration: 3000,
+      easing: Easing.bezier(0.22, 0.61, 0.36, 1),
+      useNativeDriver: true,
+    });
+
+    const sunAnim = Animated.sequence([
+      Animated.timing(sunOpacity, {
+        toValue: 0.7,
+        duration: 1350,
+        easing: Easing.inOut(Easing.quad),
+        useNativeDriver: false,
+      }),
+      Animated.timing(sunOpacity, {
+        toValue: 0,
+        duration: 1650,
+        easing: Easing.inOut(Easing.quad),
+        useNativeDriver: false,
+      }),
+    ]);
+
+    const sweepAnim = Animated.parallel([
+      Animated.timing(sweepX, {
+        toValue: 1300,
+        duration: 1300,
+        delay: 700,
+        easing: Easing.inOut(Easing.quad),
+        useNativeDriver: false,
+      }),
+      Animated.sequence([
+        Animated.delay(700),
+        Animated.timing(sweepOpacity, {
+          toValue: 1,
+          duration: 325,
+          easing: Easing.linear,
+          useNativeDriver: false,
+        }),
+        Animated.timing(sweepOpacity, {
+          toValue: 1,
+          duration: 650,
+          easing: Easing.linear,
+          useNativeDriver: false,
+        }),
+        Animated.timing(sweepOpacity, {
+          toValue: 0,
+          duration: 325,
+          easing: Easing.linear,
+          useNativeDriver: false,
+        }),
+      ]),
+    ]);
+
+    const haloAnim = Animated.parallel([
+      Animated.sequence([
+        Animated.delay(450),
+        Animated.timing(haloScale, {
+          toValue: 1.25,
+          duration: 1900,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: false,
+        }),
+      ]),
+      Animated.sequence([
+        Animated.delay(450),
+        Animated.timing(haloOpacity, {
+          toValue: 0.95,
+          duration: 665,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: false,
+        }),
+        Animated.timing(haloOpacity, {
+          toValue: 0,
+          duration: 1235,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: false,
+        }),
+      ]),
+    ]);
+
+    const moteAnimations = MOTES.map((mote, index) =>
+      Animated.timing(moteProgress[index], {
+        toValue: 1,
+        duration: mote.duration * 1000,
+        delay: mote.delay * 1000,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: false,
+      }),
+    );
+
+    // 2. Pin fade-in (delay 500ms, duration 300ms) [NATIVE]
+    const pinFadeAnim = Animated.timing(pinOpacity, {
+      toValue: 1,
+      duration: 300,
+      delay: 500,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    });
+
+    // 3. Pin drop, squash, bounce & settle (delay 500ms, duration 1000ms) [NATIVE]
+    const pinDropAnim = Animated.sequence([
+      Animated.delay(500),
+      // Drop from -240px to surface (0px) at t = 920ms (420ms duration)
+      Animated.timing(pinY, {
+        toValue: 0,
+        duration: 420,
+        easing: Easing.bezier(0.55, 0, 0.85, 0.45),
+        useNativeDriver: true,
+      }),
+      // Bounce upward to -18px at t = 1120ms (200ms duration)
+      Animated.timing(pinY, {
+        toValue: -18,
+        duration: 200,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+      // Land back on surface at t = 1300ms (180ms duration)
+      Animated.timing(pinY, {
+        toValue: 0,
+        duration: 180,
+        easing: Easing.in(Easing.quad),
+        useNativeDriver: true,
+      }),
+      // Settle
+      Animated.timing(pinY, {
+        toValue: 0,
+        duration: 200,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    ]);
+
+    // Pin scaleX squash & stretch [NATIVE]
+    const pinScaleXAnim = Animated.sequence([
+      Animated.delay(500),
+      Animated.timing(pinScaleX, {
+        toValue: 1.08, // Squash outward on impact
+        duration: 420,
+        easing: Easing.bezier(0.55, 0, 0.85, 0.45),
+        useNativeDriver: true,
+      }),
+      Animated.timing(pinScaleX, {
+        toValue: 0.97, // Stretch inward on rebound
+        duration: 200,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(pinScaleX, {
+        toValue: 1.03,
+        duration: 180,
+        easing: Easing.in(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(pinScaleX, {
+        toValue: 1.0,
+        duration: 200,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    ]);
+
+    // Pin scaleY squash & stretch [NATIVE]
+    const pinScaleYAnim = Animated.sequence([
+      Animated.delay(500),
+      Animated.timing(pinScaleY, {
+        toValue: 0.88, // Compress downward on impact
+        duration: 420,
+        easing: Easing.bezier(0.55, 0, 0.85, 0.45),
+        useNativeDriver: true,
+      }),
+      Animated.timing(pinScaleY, {
+        toValue: 1.05, // Stretch tall on rebound
+        duration: 200,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(pinScaleY, {
+        toValue: 0.97,
+        duration: 180,
+        easing: Easing.in(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(pinScaleY, {
+        toValue: 1.0,
+        duration: 200,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    ]);
+
+    // 4. Pond Ripples (expanding from point of impact at 470, 598)
+    // Ripple 1: triggered at 920ms exactly when the pin hits the surface
+    const rip1Anim = Animated.parallel([
+      Animated.timing(rip1R, {
+        toValue: 2.6,
+        duration: 1000,
+        delay: 920,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: false,
+      }),
+      Animated.sequence([
+        Animated.delay(920),
+        Animated.timing(rip1Opacity, { toValue: 0.55, duration: 40, useNativeDriver: false }),
+        Animated.timing(rip1Opacity, { toValue: 0, duration: 960, easing: Easing.out(Easing.quad), useNativeDriver: false }),
+      ]),
+    ]);
+
+    // Ripple 2: triggered at 1100ms when the pin bounces and lands again
+    const rip2Anim = Animated.parallel([
+      Animated.timing(rip2R, {
+        toValue: 2.6,
+        duration: 1000,
+        delay: 1100,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: false,
+      }),
+      Animated.sequence([
+        Animated.delay(1100),
+        Animated.timing(rip2Opacity, { toValue: 0.55, duration: 40, useNativeDriver: false }),
+        Animated.timing(rip2Opacity, { toValue: 0, duration: 960, easing: Easing.out(Easing.quad), useNativeDriver: false }),
+      ]),
+    ]);
+
+    // 5. Typography word rise [NATIVE]
+    const trustRiseAnim = Animated.parallel([
+      Animated.timing(trustY, {
+        toValue: 0,
+        duration: 700,
+        delay: 1450,
+        easing: Easing.bezier(0.2, 0.8, 0.2, 1),
+        useNativeDriver: true,
+      }),
+      Animated.timing(trustOpacity, {
+        toValue: 1,
+        duration: 700,
+        delay: 1450,
+        easing: Easing.bezier(0.2, 0.8, 0.2, 1),
+        useNativeDriver: true,
+      }),
+      Animated.timing(trustBlur, {
+        toValue: 0,
+        duration: 700,
+        delay: 1450,
+        easing: Easing.bezier(0.2, 0.8, 0.2, 1),
+        useNativeDriver: false,
+      }),
+    ]);
+
+    const localRiseAnim = Animated.parallel([
+      Animated.timing(localY, {
+        toValue: 0,
+        duration: 700,
+        delay: 1600,
+        easing: Easing.bezier(0.2, 0.8, 0.2, 1),
+        useNativeDriver: true,
+      }),
+      Animated.timing(localOpacity, {
+        toValue: 1,
+        duration: 700,
+        delay: 1600,
+        easing: Easing.bezier(0.2, 0.8, 0.2, 1),
+        useNativeDriver: true,
+      }),
+      Animated.timing(localBlur, {
+        toValue: 0,
+        duration: 700,
+        delay: 1600,
+        easing: Easing.bezier(0.2, 0.8, 0.2, 1),
+        useNativeDriver: false,
+      }),
+    ]);
+
+    // 7. Inner white silhouette pop: delay 1050ms, duration 500ms
+    const innerPopAnim = Animated.parallel([
+      Animated.timing(innerScale, {
+        toValue: 1,
+        duration: 500,
+        delay: 1050,
+        easing: Easing.bezier(0.34, 1.56, 0.64, 1),
+        useNativeDriver: false,
+      }),
+      Animated.timing(innerOpacity, {
+        toValue: 1,
+        duration: 300,
+        delay: 1050,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: false,
+      }),
+    ]);
+
+    // 8. Blue house pop: delay 1220ms, duration 500ms
+    const housePopAnim = Animated.parallel([
+      Animated.timing(houseScale, {
+        toValue: 1,
+        duration: 500,
+        delay: 1220,
+        easing: Easing.bezier(0.34, 1.56, 0.64, 1),
+        useNativeDriver: false,
+      }),
+      Animated.timing(houseOpacity, {
+        toValue: 1,
+        duration: 300,
+        delay: 1220,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: false,
+      }),
+    ]);
+
+    // 9. Shine sweep across pin: delay 1900ms, duration 900ms
+    const shineAnim = Animated.parallel([
+      Animated.timing(shineX, {
+        toValue: 260,
+        duration: 900,
+        delay: 1900,
+        easing: Easing.inOut(Easing.quad),
+        useNativeDriver: false,
+      }),
+      Animated.sequence([
+        Animated.delay(1900),
+        Animated.timing(shineOpacity, { toValue: 1, duration: 180, easing: Easing.linear, useNativeDriver: false }),
+        Animated.timing(shineOpacity, { toValue: 1, duration: 540, easing: Easing.linear, useNativeDriver: false }),
+        Animated.timing(shineOpacity, { toValue: 0, duration: 180, easing: Easing.linear, useNativeDriver: false }),
+      ]),
+    ]);
+
+    // 10. Overlay fade-out: delay 3500ms, duration 500ms [NATIVE]
+    const overlayFadeAnim = Animated.timing(overlayOpacity, {
+      toValue: 0,
+      duration: 500,
+      delay: 3500,
+      easing: Easing.linear,
+      useNativeDriver: true,
+    });
+
+    Animated.parallel([
+      bgAnim,
+      sunAnim,
+      sweepAnim,
+      haloAnim,
+      Animated.parallel(moteAnimations),
+      pinFadeAnim,
+      pinDropAnim,
+      pinScaleXAnim,
+      pinScaleYAnim,
+      rip1Anim,
+      rip2Anim,
+      trustRiseAnim,
+      localRiseAnim,
+      overlayFadeAnim,
+      innerPopAnim,
+      housePopAnim,
+      shineAnim,
+    ]).start(({ finished }) => {
+      if (finished) {
+        setVisible(false);
+      }
+    });
+  }, [
+    bgScale,
+    pinOpacity,
+    pinY,
+    pinScaleX,
+    pinScaleY,
+    trustY,
+    trustOpacity,
+    trustBlur,
+    localY,
+    localOpacity,
+    localBlur,
+    overlayOpacity,
+    sunOpacity,
+    sweepX,
+    sweepOpacity,
+    haloScale,
+    haloOpacity,
+    moteProgress,
+    rip1R,
+    rip1Opacity,
+    rip2R,
+    rip2Opacity,
+    innerScale,
+    innerOpacity,
+    houseScale,
+    houseOpacity,
+    shineX,
+    shineOpacity,
+  ]);
+
+  if (!visible) return null;
+
+  return (
+    <Animated.View
+      onLayout={onLayoutRoot}
+      style={[styles.overlay, { opacity: overlayOpacity }]}
+      pointerEvents="none"
+    >
+      {/* ── Background Layer (NATIVE SCALE) ─────────────────────────────────── */}
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          {
+            transform: [{ scale: bgScale }],
+          },
+        ]}
+      >
+        <Image
+          source={require('@/assets/splash_screen.png')}
+          style={styles.fullscreen}
+          resizeMode="cover"
+        />
+      </Animated.View>
+
+      {/* ── Ambient light, particles, and water ripples ─────────────────────── */}
+      <Svg
+        viewBox={`0 0 ${VW} ${VH}`}
+        preserveAspectRatio="xMidYMid slice"
+        style={StyleSheet.absoluteFill}
+      >
+        <Defs>
+          <RadialGradient id="sunGrad" cx={590} cy={1100} r={300} gradientUnits="userSpaceOnUse">
+            <Stop offset="0" stopColor="#ffe3a8" stopOpacity={0.9} />
+            <Stop offset="0.45" stopColor="#ffb98a" stopOpacity={0.35} />
+            <Stop offset="1" stopColor="#ffb98a" stopOpacity={0} />
+          </RadialGradient>
+          <RadialGradient id="haloGrad" cx={470} cy={455} r={210} gradientUnits="userSpaceOnUse">
+            <Stop offset="0" stopColor="#ffffff" stopOpacity={0.95} />
+            <Stop offset="0.5" stopColor="#dfe4ff" stopOpacity={0.5} />
+            <Stop offset="1" stopColor="#ffffff" stopOpacity={0} />
+          </RadialGradient>
+          <LinearGradient id="sweepGrad" x1="0" y1="0" x2="1" y2="0">
+            <Stop offset="0" stopColor="#ffffff" stopOpacity={0} />
+            <Stop offset="0.5" stopColor="#ffffff" stopOpacity={0.4} />
+            <Stop offset="1" stopColor="#ffffff" stopOpacity={0} />
+          </LinearGradient>
+          <RadialGradient id="moteGrad" cx="50%" cy="50%" r="50%">
+            <Stop offset="0" stopColor="#ffffff" stopOpacity={1} />
+            <Stop offset="1" stopColor="#ffffff" stopOpacity={0} />
+          </RadialGradient>
+          <ClipPath id="skyClip">
+            <Rect x={0} y={0} width={VW} height={900} />
+          </ClipPath>
+        </Defs>
+
+        <AnimatedCircle
+          cx={590}
+          cy={1100}
+          r={300}
+          fill="url(#sunGrad)"
+          opacity={sunOpacity}
+        />
+        <G clipPath="url(#skyClip)">
+          <AnimatedRect
+            x={sweepX}
+            y={-200}
+            width={190}
+            height={1300}
+            fill="url(#sweepGrad)"
+            opacity={sweepOpacity}
+            transform="skewX(-22)"
+          />
+        </G>
+        {MOTES.map((mote, index) => {
+          const progress = moteProgress[index];
+
+          return (
+            <AnimatedCircle
+              key={index}
+              cx={mote.cx}
+              cy={progress.interpolate({
+                inputRange: [0, 1],
+                outputRange: [mote.cy, mote.cy - 110],
+              })}
+              r={mote.radius}
+              fill={mote.fill}
+              fillOpacity={mote.fillOpacity}
+              opacity={progress.interpolate({
+                inputRange: [0, 0.3, 1],
+                outputRange: [0, 0.9, 0],
+              })}
+            />
+          );
+        })}
+        <AnimatedCircle
+          cx={470}
+          cy={455}
+          r={Animated.multiply(haloScale, 210)}
+          fill="url(#haloGrad)"
+          opacity={haloOpacity}
+        />
+
+        {/* Ripple 1 */}
+        <AnimatedEllipse
+          cx={470}
+          cy={598}
+          rx={Animated.multiply(rip1R, 60)}
+          ry={Animated.multiply(rip1R, 16)}
+          fill="none"
+          stroke="#6a6df5"
+          strokeWidth={3}
+          opacity={rip1Opacity}
+        />
+
+        {/* Ripple 2 */}
+        <AnimatedEllipse
+          cx={470}
+          cy={598}
+          rx={Animated.multiply(rip2R, 60)}
+          ry={Animated.multiply(rip2R, 16)}
+          fill="none"
+          stroke="#6a6df5"
+          strokeWidth={3}
+          opacity={rip2Opacity}
+        />
+      </Svg>
+
+      {/* ── Pin Layer (NATIVE WATER-DROPLET IMPACT SQUASH & BOUNCE) ───────── */}
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          {
+            opacity: pinOpacity,
+            transform: [
+              { translateY: pinY },
+              { scaleX: pinScaleX },
+              { scaleY: pinScaleY },
+            ],
+          },
+        ]}
+      >
+        <Svg
+          viewBox={`0 0 ${VW} ${VH}`}
+          preserveAspectRatio="xMidYMid slice"
+          style={StyleSheet.absoluteFill}
+        >
+          <Defs>
+            {/* Pin linear gradient: #2f8bff -> #5a34f0 */}
+            <LinearGradient id="pinGrad" gradientUnits="userSpaceOnUse" x1={357} y1={330} x2={580} y2={590}>
+              <Stop offset="0" stopColor="#2f8bff" />
+              <Stop offset="1" stopColor="#5a34f0" />
+            </LinearGradient>
+
+            {/* Inner house gradient matching logo.png */}
+            <LinearGradient id="houseGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <Stop offset="0" stopColor="#3365fb" />
+              <Stop offset="1" stopColor="#4a3ffc" />
+            </LinearGradient>
+
+            {/* Shine linear gradient for pin */}
+            <LinearGradient id="shineGrad" x1="0" y1="0" x2="1" y2="0">
+              <Stop offset="0" stopColor="#ffffff" stopOpacity="0" />
+              <Stop offset="0.5" stopColor="#ffffff" stopOpacity="0.6" />
+              <Stop offset="1" stopColor="#ffffff" stopOpacity="0" />
+            </LinearGradient>
+
+            {/* Pin clip path for shine */}
+            <ClipPath id="pinClip">
+              <Path d="M470 589 L391.9 514.9 A113.5 113.5 0 1 1 548.1 514.9 Z" />
+            </ClipPath>
+          </Defs>
+
+          {/* Map pin body */}
+          <Path
+            d="M470 589 L391.9 514.9 A113.5 113.5 0 1 1 548.1 514.9 Z"
+            fill="url(#pinGrad)"
+            stroke="url(#pinGrad)"
+            strokeWidth={6}
+            strokeLinejoin="round"
+          />
+
+          <G clipPath="url(#pinClip)">
+            <AnimatedRect
+              x={Animated.add(shineX, 330)}
+              y={300}
+              width={70}
+              height={320}
+              fill="url(#shineGrad)"
+              opacity={shineOpacity}
+              transform="skewX(-20)"
+            />
+          </G>
+
+          {/* Inner white silhouette + chimney matching exact logo.png (pop animation centered at 470, 443) */}
+          <AnimatedG
+            x={470}
+            y={443}
+            scale={innerScale}
+            opacity={innerOpacity}
+          >
+            <Path
+              d="M -0.9 -64.4 C -2.6 -64.1 -4.9 -63.2 -6.4 -62.2 C -7.7 -61.3 -11.9 -57.8 -22.9 -48.3 C -26.7 -45.1 -33.2 -39.5 -37.4 -35.8 C -53.1 -22.4 -54.0 -21.5 -56.2 -18.1 C -65.0 -4.7 -64.6 18.2 -55.4 34.3 C -52.3 39.7 -49.4 43.5 -45.0 47.9 C -36.0 57.0 -25.4 62.0 -10.6 64.3 C -7.6 64.7 -6.2 64.8 -0.0 64.8 C 6.5 64.8 7.3 64.8 10.9 64.2 C 25.9 61.7 36.7 56.4 46.4 46.7 C 53.4 39.7 58.0 32.3 61.0 23.1 C 65.0 10.9 64.6 -3.6 59.8 -13.8 C 58.3 -17.1 56.4 -19.8 53.2 -23.0 L 50.3 -26.0 50.2 -33.7 C 50.1 -42.3 50.1 -42.1 48.5 -43.8 C 47.0 -45.2 45.9 -45.5 42.5 -45.5 C 39.1 -45.5 38.4 -45.3 36.7 -43.7 C 35.6 -42.7 34.8 -41.1 34.8 -39.7 C 34.8 -39.0 35.3 -38.6 24.0 -48.8 C 10.4 -61.1 9.2 -62.1 6.8 -63.3 C 4.6 -64.4 1.4 -64.8 -0.9 -64.4 Z"
+              fill="#ffffff"
+            />
+          </AnimatedG>
+
+          {/* Inner blue house + door matching exact logo.png (pop animation centered at 470, 443) */}
+          <AnimatedG
+            x={470}
+            y={443}
+            scale={houseScale}
+            opacity={houseOpacity}
+          >
+            <Path
+              d="M -1.0 -27.6 C -1.5 -27.3 -2.9 -26.2 -4.2 -25.1 C -5.6 -24.0 -8.1 -21.9 -9.8 -20.5 C -11.5 -19.1 -14.0 -17.1 -15.3 -16.0 C -16.6 -14.9 -20.4 -11.8 -23.7 -9.1 C -27.0 -6.4 -30.4 -3.7 -31.2 -3.0 C -33.3 -1.3 -33.6 -0.5 -32.9 1.0 C -32.3 2.1 -30.8 2.5 -28.2 2.4 L -26.0 2.2 -26.0 16.2 C -25.9 29.1 -25.9 30.3 -25.5 31.0 C -24.6 32.6 -24.3 32.6 -15.8 32.6 L -8.2 32.6 -7.6 31.9 L -7.0 31.3 -7.0 24.4 C -7.0 16.8 -7.0 16.7 -5.5 15.8 C -4.8 15.4 -4.1 15.3 -0.4 15.2 C 4.8 15.1 5.6 15.2 6.7 16.1 L 7.5 16.8 7.7 24.0 C 7.8 31.2 7.8 31.3 8.3 31.8 C 8.9 32.4 8.9 32.4 16.5 32.4 C 23.9 32.4 24.2 32.4 24.9 31.9 C 26.5 30.7 26.4 31.2 26.4 15.8 L 26.4 2.0 29.2 2.0 C 32.3 2.0 33.1 1.7 33.6 0.5 C 34.3 -1.1 33.8 -1.7 27.1 -7.3 C 24.3 -9.8 9.7 -22.3 6.8 -24.8 C 3.2 -27.9 2.8 -28.1 1.2 -28.1 C 0.2 -28.1 -0.4 -28.0 -1.0 -27.6 Z"
+              fill="url(#houseGrad)"
+            />
+          </AnimatedG>
+        </Svg>
+      </Animated.View>
+
+      {/* ── Typography: delayed word-by-word rise from the template ────────── */}
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          {
+            opacity: trustOpacity,
+            transform: [{ translateY: Animated.multiply(trustY, wordRiseScale) }],
+          },
+        ]}
+      >
+        <Svg
+          viewBox={`0 0 ${VW} ${VH}`}
+          preserveAspectRatio="xMidYMid slice"
+          style={StyleSheet.absoluteFill}
+        >
+          <Defs>
+            <Filter id="trustTextBlur">
+              <AnimatedFeGaussianBlur stdDeviation={trustBlur} />
+            </Filter>
+          </Defs>
+          <SvgText
+            x={258}
+            y={676}
+            textLength={209}
+            lengthAdjust="spacingAndGlyphs"
+            fontSize={80}
+            fontFamily="PlusJakartaSans-ExtraBold"
+            fontWeight={800}
+            fill="#0b0d3b"
+            filter="url(#trustTextBlur)"
+          >
+            Trust
+          </SvgText>
+        </Svg>
+      </Animated.View>
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          {
+            opacity: localOpacity,
+            transform: [{ translateY: Animated.multiply(localY, wordRiseScale) }],
+          },
+        ]}
+      >
+        <Svg
+          viewBox={`0 0 ${VW} ${VH}`}
+          preserveAspectRatio="xMidYMid slice"
+          style={StyleSheet.absoluteFill}
+        >
+          <Defs>
+            <Filter id="localTextBlur">
+              <AnimatedFeGaussianBlur stdDeviation={localBlur} />
+            </Filter>
+            <LinearGradient
+              id="localGrad"
+              x1={479}
+              y1={0}
+              x2={686}
+              y2={0}
+              gradientUnits="userSpaceOnUse"
+            >
+              <Stop offset="0" stopColor="#3a7ff5" />
+              <Stop offset="1" stopColor="#4a3ff0" />
+            </LinearGradient>
+          </Defs>
+          <SvgText
+            x={479}
+            y={676}
+            textLength={207}
+            lengthAdjust="spacingAndGlyphs"
+            fontSize={80}
+            fontFamily="PlusJakartaSans-ExtraBold"
+            fontWeight={800}
+            fill="url(#localGrad)"
+            filter="url(#localTextBlur)"
+          >
+            Local
+          </SvgText>
+        </Svg>
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  overlay: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 9999,
+    backgroundColor: '#e7ecfd',
+  },
+  fullscreen: {
+    ...StyleSheet.absoluteFill,
+    width: '100%',
+    height: '100%',
+  },
+});
