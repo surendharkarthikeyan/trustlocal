@@ -19,7 +19,7 @@
 
 import * as SplashScreen from 'expo-splash-screen';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, StyleSheet, Image, useWindowDimensions } from 'react-native';
+import { Animated, Easing, StyleSheet, Image, Platform, type ViewProps } from 'react-native';
 import Svg, {
   Defs,
   LinearGradient,
@@ -46,6 +46,37 @@ const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 const AnimatedEllipse = Animated.createAnimatedComponent(Ellipse);
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
 const AnimatedFeGaussianBlur = Animated.createAnimatedComponent(FeGaussianBlur);
+const useNativeDriver = Platform.OS !== 'web';
+
+type SplashLayerProps = {
+  className: string;
+  style: React.ComponentProps<typeof Animated.View>['style'];
+  children?: React.ReactNode;
+  pointerEvents?: ViewProps['pointerEvents'];
+};
+
+function WebLayer({ className, children, pointerEvents }: Pick<SplashLayerProps, 'className' | 'children' | 'pointerEvents'>) {
+  return React.createElement(
+    'div',
+    {
+      className,
+      style: pointerEvents === 'none' ? { pointerEvents: 'none' } : undefined,
+    },
+    children,
+  );
+}
+
+function SplashLayer({ className, style, children, pointerEvents }: SplashLayerProps) {
+  if (Platform.OS === 'web') {
+    return <WebLayer className={className} pointerEvents={pointerEvents}>{children}</WebLayer>;
+  }
+
+  return (
+    <Animated.View style={style} pointerEvents={pointerEvents}>
+      {children}
+    </Animated.View>
+  );
+}
 
 function createMotes() {
   let seed = 7;
@@ -72,10 +103,173 @@ function createMotes() {
 
 const MOTES = createMotes();
 
+function WebSplashOverlay() {
+  return (
+    <WebLayer className="trust-splash-overlay">
+      <WebLayer className="trust-splash-background">
+        <Image
+          source={require('@/assets/splash_screen.png')}
+          style={styles.fullscreen}
+          resizeMode="cover"
+        />
+      </WebLayer>
+      <Svg
+        viewBox={`0 0 ${VW} ${VH}`}
+        preserveAspectRatio="xMidYMid slice"
+        style={StyleSheet.absoluteFill}
+      >
+        <Defs>
+          <RadialGradient id="webSunGrad" cx={590} cy={1100} r={300} gradientUnits="userSpaceOnUse">
+            <Stop offset="0" stopColor="#ffe3a8" stopOpacity={0.9} />
+            <Stop offset="0.45" stopColor="#ffb98a" stopOpacity={0.35} />
+            <Stop offset="1" stopColor="#ffb98a" stopOpacity={0} />
+          </RadialGradient>
+          <RadialGradient id="webHaloGrad" cx={470} cy={455} r={210} gradientUnits="userSpaceOnUse">
+            <Stop offset="0" stopColor="#ffffff" stopOpacity={0.95} />
+            <Stop offset="0.5" stopColor="#dfe4ff" stopOpacity={0.5} />
+            <Stop offset="1" stopColor="#ffffff" stopOpacity={0} />
+          </RadialGradient>
+          <LinearGradient id="webSweepGrad" x1="0" y1="0" x2="1" y2="0">
+            <Stop offset="0" stopColor="#ffffff" stopOpacity={0} />
+            <Stop offset="0.5" stopColor="#ffffff" stopOpacity={0.4} />
+            <Stop offset="1" stopColor="#ffffff" stopOpacity={0} />
+          </LinearGradient>
+          <LinearGradient id="webPinGrad" gradientUnits="userSpaceOnUse" x1={357} y1={330} x2={580} y2={590}>
+            <Stop offset="0" stopColor="#2f8bff" />
+            <Stop offset="1" stopColor="#5a34f0" />
+          </LinearGradient>
+          <LinearGradient id="webShineGrad" x1="0" y1="0" x2="1" y2="0">
+            <Stop offset="0" stopColor="#ffffff" stopOpacity={0} />
+            <Stop offset="0.5" stopColor="#ffffff" stopOpacity={0.6} />
+            <Stop offset="1" stopColor="#ffffff" stopOpacity={0} />
+          </LinearGradient>
+          <LinearGradient id="webHouseGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <Stop offset="0" stopColor="#3365fb" />
+            <Stop offset="1" stopColor="#4a3ffc" />
+          </LinearGradient>
+          <LinearGradient id="webLocalGrad" x1={479} y1={0} x2={686} y2={0} gradientUnits="userSpaceOnUse">
+            <Stop offset="0" stopColor="#3a7ff5" />
+            <Stop offset="1" stopColor="#4a3ff0" />
+          </LinearGradient>
+          <RadialGradient id="webMoteGrad" cx="50%" cy="50%" r="50%">
+            <Stop offset="0" stopColor="#ffffff" stopOpacity={1} />
+            <Stop offset="1" stopColor="#ffffff" stopOpacity={0} />
+          </RadialGradient>
+          <ClipPath id="webPinClip">
+            <Path d="M470 589 L391.9 514.9 A113.5 113.5 0 1 1 548.1 514.9 Z" />
+          </ClipPath>
+          <ClipPath id="webSkyClip">
+            <Rect x={0} y={0} width={VW} height={900} />
+          </ClipPath>
+        </Defs>
+
+        <Circle id="trust-web-sun" cx={590} cy={1100} r={300} fill="url(#webSunGrad)" />
+        <G clipPath="url(#webSkyClip)">
+          <Rect
+            id="trust-web-sweep"
+            x={0}
+            y={-200}
+            width={190}
+            height={1300}
+            fill="url(#webSweepGrad)"
+            transform="skewX(-22)"
+          />
+        </G>
+        {MOTES.map((mote, index) => (
+          <Circle
+            key={index}
+            id={`trust-web-mote-${index}`}
+            cx={mote.cx}
+            cy={mote.cy}
+            r={mote.radius}
+            fill={mote.fill}
+            fillOpacity={mote.fillOpacity}
+          />
+        ))}
+        <Circle id="trust-web-halo" cx={470} cy={455} r={210} fill="url(#webHaloGrad)" />
+        <Ellipse id="trust-web-ripple-one" cx={470} cy={598} rx={60} ry={16} />
+        <Ellipse id="trust-web-ripple-two" cx={470} cy={598} rx={60} ry={16} />
+
+        <G id="trust-web-pin">
+          <Path
+            d="M470 589 L391.9 514.9 A113.5 113.5 0 1 1 548.1 514.9 Z"
+            fill="url(#webPinGrad)"
+            stroke="url(#webPinGrad)"
+            strokeWidth={6}
+            strokeLinejoin="round"
+          />
+          <G clipPath="url(#webPinClip)">
+            <Rect
+              id="trust-web-shine"
+              x={330}
+              y={300}
+              width={70}
+              height={320}
+              fill="url(#webShineGrad)"
+              transform="skewX(-20)"
+            />
+          </G>
+          <G transform="translate(470 443)">
+            <G id="trust-web-inner">
+              <Path
+                d="M -0.9 -64.4 C -2.6 -64.1 -4.9 -63.2 -6.4 -62.2 C -7.7 -61.3 -11.9 -57.8 -22.9 -48.3 C -26.7 -45.1 -33.2 -39.5 -37.4 -35.8 C -53.1 -22.4 -54.0 -21.5 -56.2 -18.1 C -65.0 -4.7 -64.6 18.2 -55.4 34.3 C -52.3 39.7 -49.4 43.5 -45.0 47.9 C -36.0 57.0 -25.4 62.0 -10.6 64.3 C -7.6 64.7 -6.2 64.8 -0.0 64.8 C 6.5 64.8 7.3 64.8 10.9 64.2 C 25.9 61.7 36.7 56.4 46.4 46.7 C 53.4 39.7 58.0 32.3 61.0 23.1 C 65.0 10.9 64.6 -3.6 59.8 -13.8 C 58.3 -17.1 56.4 -19.8 53.2 -23.0 L 50.3 -26.0 50.2 -33.7 C 50.1 -42.3 50.1 -42.1 48.5 -43.8 C 47.0 -45.2 45.9 -45.5 42.5 -45.5 C 39.1 -45.5 38.4 -45.3 36.7 -43.7 C 35.6 -42.7 34.8 -41.1 34.8 -39.7 C 34.8 -39.0 35.3 -38.6 24.0 -48.8 C 10.4 -61.1 9.2 -62.1 6.8 -63.3 C 4.6 -64.4 1.4 -64.8 -0.9 -64.4 Z"
+                fill="#ffffff"
+              />
+            </G>
+            <G id="trust-web-house">
+              <Path
+                d="M -1.0 -27.6 C -1.5 -27.3 -2.9 -26.2 -4.2 -25.1 C -5.6 -24.0 -8.1 -21.9 -9.8 -20.5 C -11.5 -19.1 -14.0 -17.1 -15.3 -16.0 C -16.6 -14.9 -20.4 -11.8 -23.7 -9.1 C -27.0 -6.4 -30.4 -3.7 -31.2 -3.0 C -33.3 -1.3 -33.6 -0.5 -32.9 1.0 C -32.3 2.1 -30.8 2.5 -28.2 2.4 L -26.0 2.2 -26.0 16.2 C -25.9 29.1 -25.9 30.3 -25.5 31.0 C -24.6 32.6 -24.3 32.6 -15.8 32.6 L -8.2 32.6 -7.6 31.9 L -7.0 31.3 -7.0 24.4 C -7.0 16.8 -7.0 16.7 -5.5 15.8 C -4.8 15.4 -4.1 15.3 -0.4 15.2 C 4.8 15.1 5.6 15.2 6.7 16.1 L 7.5 16.8 7.7 24.0 C 7.8 31.2 7.8 31.3 8.3 31.8 C 8.9 32.4 8.9 32.4 16.5 32.4 C 23.9 32.4 24.2 32.4 24.9 31.9 C 26.5 30.7 26.4 31.2 26.4 15.8 L 26.4 2.0 29.2 2.0 C 32.3 2.0 33.1 1.7 33.6 0.5 C 34.3 -1.1 33.8 -1.7 27.1 -7.3 C 24.3 -9.8 9.7 -22.3 6.8 -24.8 C 3.2 -27.9 2.8 -28.1 1.2 -28.1 C 0.2 -28.1 -0.4 -28.0 -1.0 -27.6 Z"
+                fill="url(#webHouseGrad)"
+              />
+            </G>
+          </G>
+        </G>
+      </Svg>
+
+      <Svg
+        viewBox={`0 0 ${VW} ${VH}`}
+        preserveAspectRatio="xMidYMid slice"
+        style={StyleSheet.absoluteFill}
+      >
+        <Defs>
+          <LinearGradient id="webLocalGrad" x1={479} y1={0} x2={686} y2={0} gradientUnits="userSpaceOnUse">
+            <Stop offset="0" stopColor="#3a7ff5" />
+            <Stop offset="1" stopColor="#4a3ff0" />
+          </LinearGradient>
+        </Defs>
+        <SvgText
+          id="trust-web-word-first"
+          x={258}
+          y={676}
+          textLength={209}
+          lengthAdjust="spacingAndGlyphs"
+          fontSize={80}
+          fontWeight={800}
+          fontFamily="PlusJakartaSans-ExtraBold"
+          fill="#0b0d3b"
+        >
+          Trust
+        </SvgText>
+        <SvgText
+          id="trust-web-word-second"
+          x={479}
+          y={676}
+          textLength={207}
+          lengthAdjust="spacingAndGlyphs"
+          fontSize={80}
+          fontWeight={800}
+          fontFamily="PlusJakartaSans-ExtraBold"
+          fill="url(#webLocalGrad)"
+        >
+          Local
+        </SvgText>
+      </Svg>
+    </WebLayer>
+  );
+}
+
 export function AnimatedSplashOverlay() {
   const [visible, setVisible] = useState(true);
-  const { width, height } = useWindowDimensions();
-  const wordRiseScale = Math.max(width / VW, height / VH);
 
   // ── Native-driven values (GPU hardware accelerated at 60fps) ────────────────
   const bgScale = useRef(new Animated.Value(1.04)).current;
@@ -90,10 +284,10 @@ export function AnimatedSplashOverlay() {
   // Typography word rise (NATIVE DRIVER)
   const trustY = useRef(new Animated.Value(34)).current;
   const trustOpacity = useRef(new Animated.Value(0)).current;
-  const trustBlur = useRef(new Animated.Value(8 / wordRiseScale)).current;
+  const trustBlur = useRef(new Animated.Value(8)).current;
   const localY = useRef(new Animated.Value(34)).current;
   const localOpacity = useRef(new Animated.Value(0)).current;
-  const localBlur = useRef(new Animated.Value(8 / wordRiseScale)).current;
+  const localBlur = useRef(new Animated.Value(8)).current;
 
   // ── JS-driven values (Internal SVG parameters) ──────────────────────────────
   const sunOpacity = useRef(new Animated.Value(0)).current;
@@ -119,7 +313,7 @@ export function AnimatedSplashOverlay() {
   const shineX = useRef(new Animated.Value(0)).current;
   const shineOpacity = useRef(new Animated.Value(0)).current;
 
-  const onLayoutRoot = useCallback(async () => {
+  const hideNativeSplash = useCallback(async () => {
     try {
       await SplashScreen.hideAsync();
     } catch {
@@ -128,12 +322,16 @@ export function AnimatedSplashOverlay() {
   }, []);
 
   useEffect(() => {
+    void hideNativeSplash();
+  }, [hideNativeSplash]);
+
+  useEffect(() => {
     // 1. Background zoom out (0ms to 3000ms) [NATIVE]
     const bgAnim = Animated.timing(bgScale, {
       toValue: 1.0,
       duration: 3000,
       easing: Easing.bezier(0.22, 0.61, 0.36, 1),
-      useNativeDriver: true,
+      useNativeDriver,
     });
 
     const sunAnim = Animated.sequence([
@@ -225,7 +423,7 @@ export function AnimatedSplashOverlay() {
       duration: 300,
       delay: 500,
       easing: Easing.out(Easing.quad),
-      useNativeDriver: true,
+      useNativeDriver,
     });
 
     // 3. Pin drop, squash, bounce & settle (delay 500ms, duration 1000ms) [NATIVE]
@@ -236,28 +434,28 @@ export function AnimatedSplashOverlay() {
         toValue: 0,
         duration: 420,
         easing: Easing.bezier(0.55, 0, 0.85, 0.45),
-        useNativeDriver: true,
+        useNativeDriver,
       }),
       // Bounce upward to -18px at t = 1120ms (200ms duration)
       Animated.timing(pinY, {
         toValue: -18,
         duration: 200,
         easing: Easing.out(Easing.quad),
-        useNativeDriver: true,
+        useNativeDriver,
       }),
       // Land back on surface at t = 1300ms (180ms duration)
       Animated.timing(pinY, {
         toValue: 0,
         duration: 180,
         easing: Easing.in(Easing.quad),
-        useNativeDriver: true,
+        useNativeDriver,
       }),
       // Settle
       Animated.timing(pinY, {
         toValue: 0,
         duration: 200,
         easing: Easing.linear,
-        useNativeDriver: true,
+        useNativeDriver,
       }),
     ]);
 
@@ -268,25 +466,25 @@ export function AnimatedSplashOverlay() {
         toValue: 1.08, // Squash outward on impact
         duration: 420,
         easing: Easing.bezier(0.55, 0, 0.85, 0.45),
-        useNativeDriver: true,
+        useNativeDriver,
       }),
       Animated.timing(pinScaleX, {
         toValue: 0.97, // Stretch inward on rebound
         duration: 200,
         easing: Easing.out(Easing.quad),
-        useNativeDriver: true,
+        useNativeDriver,
       }),
       Animated.timing(pinScaleX, {
         toValue: 1.03,
         duration: 180,
         easing: Easing.in(Easing.quad),
-        useNativeDriver: true,
+        useNativeDriver,
       }),
       Animated.timing(pinScaleX, {
         toValue: 1.0,
         duration: 200,
         easing: Easing.linear,
-        useNativeDriver: true,
+        useNativeDriver,
       }),
     ]);
 
@@ -297,25 +495,25 @@ export function AnimatedSplashOverlay() {
         toValue: 0.88, // Compress downward on impact
         duration: 420,
         easing: Easing.bezier(0.55, 0, 0.85, 0.45),
-        useNativeDriver: true,
+        useNativeDriver,
       }),
       Animated.timing(pinScaleY, {
         toValue: 1.05, // Stretch tall on rebound
         duration: 200,
         easing: Easing.out(Easing.quad),
-        useNativeDriver: true,
+        useNativeDriver,
       }),
       Animated.timing(pinScaleY, {
         toValue: 0.97,
         duration: 180,
         easing: Easing.in(Easing.quad),
-        useNativeDriver: true,
+        useNativeDriver,
       }),
       Animated.timing(pinScaleY, {
         toValue: 1.0,
         duration: 200,
         easing: Easing.linear,
-        useNativeDriver: true,
+        useNativeDriver,
       }),
     ]);
 
@@ -359,14 +557,14 @@ export function AnimatedSplashOverlay() {
         duration: 700,
         delay: 1450,
         easing: Easing.bezier(0.2, 0.8, 0.2, 1),
-        useNativeDriver: true,
+        useNativeDriver,
       }),
       Animated.timing(trustOpacity, {
         toValue: 1,
         duration: 700,
         delay: 1450,
         easing: Easing.bezier(0.2, 0.8, 0.2, 1),
-        useNativeDriver: true,
+        useNativeDriver,
       }),
       Animated.timing(trustBlur, {
         toValue: 0,
@@ -383,14 +581,14 @@ export function AnimatedSplashOverlay() {
         duration: 700,
         delay: 1600,
         easing: Easing.bezier(0.2, 0.8, 0.2, 1),
-        useNativeDriver: true,
+        useNativeDriver,
       }),
       Animated.timing(localOpacity, {
         toValue: 1,
         duration: 700,
         delay: 1600,
         easing: Easing.bezier(0.2, 0.8, 0.2, 1),
-        useNativeDriver: true,
+        useNativeDriver,
       }),
       Animated.timing(localBlur, {
         toValue: 0,
@@ -460,7 +658,7 @@ export function AnimatedSplashOverlay() {
       duration: 500,
       delay: 3500,
       easing: Easing.linear,
-      useNativeDriver: true,
+      useNativeDriver,
     });
 
     Animated.parallel([
@@ -518,15 +716,17 @@ export function AnimatedSplashOverlay() {
   ]);
 
   if (!visible) return null;
+  if (Platform.OS === 'web') return <WebSplashOverlay />;
 
   return (
-    <Animated.View
-      onLayout={onLayoutRoot}
+    <SplashLayer
+      className="trust-splash-overlay"
       style={[styles.overlay, { opacity: overlayOpacity }]}
       pointerEvents="none"
     >
       {/* ── Background Layer (NATIVE SCALE) ─────────────────────────────────── */}
-      <Animated.View
+      <SplashLayer
+        className="trust-splash-background"
         style={[
           StyleSheet.absoluteFill,
           {
@@ -539,7 +739,7 @@ export function AnimatedSplashOverlay() {
           style={styles.fullscreen}
           resizeMode="cover"
         />
-      </Animated.View>
+      </SplashLayer>
 
       {/* ── Ambient light, particles, and water ripples ─────────────────────── */}
       <Svg
@@ -645,7 +845,8 @@ export function AnimatedSplashOverlay() {
       </Svg>
 
       {/* ── Pin Layer (NATIVE WATER-DROPLET IMPACT SQUASH & BOUNCE) ───────── */}
-      <Animated.View
+      <SplashLayer
+        className="trust-splash-pin"
         style={[
           StyleSheet.absoluteFill,
           {
@@ -711,40 +912,35 @@ export function AnimatedSplashOverlay() {
           </G>
 
           {/* Inner white silhouette + chimney matching exact logo.png (pop animation centered at 470, 443) */}
-          <AnimatedG
-            x={470}
-            y={443}
-            scale={innerScale}
-            opacity={innerOpacity}
-          >
-            <Path
-              d="M -0.9 -64.4 C -2.6 -64.1 -4.9 -63.2 -6.4 -62.2 C -7.7 -61.3 -11.9 -57.8 -22.9 -48.3 C -26.7 -45.1 -33.2 -39.5 -37.4 -35.8 C -53.1 -22.4 -54.0 -21.5 -56.2 -18.1 C -65.0 -4.7 -64.6 18.2 -55.4 34.3 C -52.3 39.7 -49.4 43.5 -45.0 47.9 C -36.0 57.0 -25.4 62.0 -10.6 64.3 C -7.6 64.7 -6.2 64.8 -0.0 64.8 C 6.5 64.8 7.3 64.8 10.9 64.2 C 25.9 61.7 36.7 56.4 46.4 46.7 C 53.4 39.7 58.0 32.3 61.0 23.1 C 65.0 10.9 64.6 -3.6 59.8 -13.8 C 58.3 -17.1 56.4 -19.8 53.2 -23.0 L 50.3 -26.0 50.2 -33.7 C 50.1 -42.3 50.1 -42.1 48.5 -43.8 C 47.0 -45.2 45.9 -45.5 42.5 -45.5 C 39.1 -45.5 38.4 -45.3 36.7 -43.7 C 35.6 -42.7 34.8 -41.1 34.8 -39.7 C 34.8 -39.0 35.3 -38.6 24.0 -48.8 C 10.4 -61.1 9.2 -62.1 6.8 -63.3 C 4.6 -64.4 1.4 -64.8 -0.9 -64.4 Z"
-              fill="#ffffff"
-            />
-          </AnimatedG>
+          <G transform="translate(470 443)">
+            <AnimatedG scale={innerScale} opacity={innerOpacity}>
+              <Path
+                d="M -0.9 -64.4 C -2.6 -64.1 -4.9 -63.2 -6.4 -62.2 C -7.7 -61.3 -11.9 -57.8 -22.9 -48.3 C -26.7 -45.1 -33.2 -39.5 -37.4 -35.8 C -53.1 -22.4 -54.0 -21.5 -56.2 -18.1 C -65.0 -4.7 -64.6 18.2 -55.4 34.3 C -52.3 39.7 -49.4 43.5 -45.0 47.9 C -36.0 57.0 -25.4 62.0 -10.6 64.3 C -7.6 64.7 -6.2 64.8 -0.0 64.8 C 6.5 64.8 7.3 64.8 10.9 64.2 C 25.9 61.7 36.7 56.4 46.4 46.7 C 53.4 39.7 58.0 32.3 61.0 23.1 C 65.0 10.9 64.6 -3.6 59.8 -13.8 C 58.3 -17.1 56.4 -19.8 53.2 -23.0 L 50.3 -26.0 50.2 -33.7 C 50.1 -42.3 50.1 -42.1 48.5 -43.8 C 47.0 -45.2 45.9 -45.5 42.5 -45.5 C 39.1 -45.5 38.4 -45.3 36.7 -43.7 C 35.6 -42.7 34.8 -41.1 34.8 -39.7 C 34.8 -39.0 35.3 -38.6 24.0 -48.8 C 10.4 -61.1 9.2 -62.1 6.8 -63.3 C 4.6 -64.4 1.4 -64.8 -0.9 -64.4 Z"
+                fill="#ffffff"
+              />
+            </AnimatedG>
+          </G>
 
           {/* Inner blue house + door matching exact logo.png (pop animation centered at 470, 443) */}
-          <AnimatedG
-            x={470}
-            y={443}
-            scale={houseScale}
-            opacity={houseOpacity}
-          >
-            <Path
-              d="M -1.0 -27.6 C -1.5 -27.3 -2.9 -26.2 -4.2 -25.1 C -5.6 -24.0 -8.1 -21.9 -9.8 -20.5 C -11.5 -19.1 -14.0 -17.1 -15.3 -16.0 C -16.6 -14.9 -20.4 -11.8 -23.7 -9.1 C -27.0 -6.4 -30.4 -3.7 -31.2 -3.0 C -33.3 -1.3 -33.6 -0.5 -32.9 1.0 C -32.3 2.1 -30.8 2.5 -28.2 2.4 L -26.0 2.2 -26.0 16.2 C -25.9 29.1 -25.9 30.3 -25.5 31.0 C -24.6 32.6 -24.3 32.6 -15.8 32.6 L -8.2 32.6 -7.6 31.9 L -7.0 31.3 -7.0 24.4 C -7.0 16.8 -7.0 16.7 -5.5 15.8 C -4.8 15.4 -4.1 15.3 -0.4 15.2 C 4.8 15.1 5.6 15.2 6.7 16.1 L 7.5 16.8 7.7 24.0 C 7.8 31.2 7.8 31.3 8.3 31.8 C 8.9 32.4 8.9 32.4 16.5 32.4 C 23.9 32.4 24.2 32.4 24.9 31.9 C 26.5 30.7 26.4 31.2 26.4 15.8 L 26.4 2.0 29.2 2.0 C 32.3 2.0 33.1 1.7 33.6 0.5 C 34.3 -1.1 33.8 -1.7 27.1 -7.3 C 24.3 -9.8 9.7 -22.3 6.8 -24.8 C 3.2 -27.9 2.8 -28.1 1.2 -28.1 C 0.2 -28.1 -0.4 -28.0 -1.0 -27.6 Z"
-              fill="url(#houseGrad)"
-            />
-          </AnimatedG>
+          <G transform="translate(470 443)">
+            <AnimatedG scale={houseScale} opacity={houseOpacity}>
+              <Path
+                d="M -1.0 -27.6 C -1.5 -27.3 -2.9 -26.2 -4.2 -25.1 C -5.6 -24.0 -8.1 -21.9 -9.8 -20.5 C -11.5 -19.1 -14.0 -17.1 -15.3 -16.0 C -16.6 -14.9 -20.4 -11.8 -23.7 -9.1 C -27.0 -6.4 -30.4 -3.7 -31.2 -3.0 C -33.3 -1.3 -33.6 -0.5 -32.9 1.0 C -32.3 2.1 -30.8 2.5 -28.2 2.4 L -26.0 2.2 -26.0 16.2 C -25.9 29.1 -25.9 30.3 -25.5 31.0 C -24.6 32.6 -24.3 32.6 -15.8 32.6 L -8.2 32.6 -7.6 31.9 L -7.0 31.3 -7.0 24.4 C -7.0 16.8 -7.0 16.7 -5.5 15.8 C -4.8 15.4 -4.1 15.3 -0.4 15.2 C 4.8 15.1 5.6 15.2 6.7 16.1 L 7.5 16.8 7.7 24.0 C 7.8 31.2 7.8 31.3 8.3 31.8 C 8.9 32.4 8.9 32.4 16.5 32.4 C 23.9 32.4 24.2 32.4 24.9 31.9 C 26.5 30.7 26.4 31.2 26.4 15.8 L 26.4 2.0 29.2 2.0 C 32.3 2.0 33.1 1.7 33.6 0.5 C 34.3 -1.1 33.8 -1.7 27.1 -7.3 C 24.3 -9.8 9.7 -22.3 6.8 -24.8 C 3.2 -27.9 2.8 -28.1 1.2 -28.1 C 0.2 -28.1 -0.4 -28.0 -1.0 -27.6 Z"
+                fill="url(#houseGrad)"
+              />
+            </AnimatedG>
+          </G>
         </Svg>
-      </Animated.View>
+      </SplashLayer>
 
       {/* ── Typography: delayed word-by-word rise from the template ────────── */}
-      <Animated.View
+      <SplashLayer
+        className="trust-splash-word-trust"
         style={[
           StyleSheet.absoluteFill,
           {
             opacity: trustOpacity,
-            transform: [{ translateY: Animated.multiply(trustY, wordRiseScale) }],
+            transform: [{ translateY: trustY }],
           },
         ]}
       >
@@ -772,13 +968,14 @@ export function AnimatedSplashOverlay() {
             Trust
           </SvgText>
         </Svg>
-      </Animated.View>
-      <Animated.View
+      </SplashLayer>
+      <SplashLayer
+        className="trust-splash-word-local"
         style={[
           StyleSheet.absoluteFill,
           {
             opacity: localOpacity,
-            transform: [{ translateY: Animated.multiply(localY, wordRiseScale) }],
+            transform: [{ translateY: localY }],
           },
         ]}
       >
@@ -817,8 +1014,8 @@ export function AnimatedSplashOverlay() {
             Local
           </SvgText>
         </Svg>
-      </Animated.View>
-    </Animated.View>
+      </SplashLayer>
+    </SplashLayer>
   );
 }
 
