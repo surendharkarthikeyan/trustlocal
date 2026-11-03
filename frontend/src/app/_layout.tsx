@@ -1,25 +1,18 @@
 import { Stack } from 'expo-router';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
-import React, { createContext, useContext, useState, useSyncExternalStore } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 
 import '@/global.css';
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import { AnimatedSplashOverlay } from '@/splash_screen';
+import { SplashContext } from '@/splash_screen/splash-context';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 const subscribeToHydration = () => () => {};
 const getHydratedSnapshot = () => true;
 const getServerHydrationSnapshot = () => false;
-
-export const SplashContext = createContext<{ replay: () => void }>({
-  replay: () => {},
-});
-
-export function useSplash() {
-  return useContext(SplashContext);
-}
 
 export default function RootLayout() {
   const [splashKey, setSplashKey] = useState(0);

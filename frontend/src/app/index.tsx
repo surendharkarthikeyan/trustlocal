@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { useSplash } from './_layout';
+import { useSplash } from '@/splash_screen/splash-context';
 
 export default function HomeScreen() {
   const { replay } = useSplash();
