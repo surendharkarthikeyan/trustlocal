@@ -1,6 +1,6 @@
 import { ImageSourcePropType } from 'react-native';
 
-export interface OnboardingItem {
+export interface OnboardingSlide {
   id: string;
   title: string;
   subtitle: string;
@@ -11,4 +11,3 @@ export interface OnboardingScreenProps {
   onComplete?: () => void;
   onSkip?: () => void;
 }
-
