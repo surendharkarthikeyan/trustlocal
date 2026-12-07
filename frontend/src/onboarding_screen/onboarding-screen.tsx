@@ -1,6 +1,5 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  Dimensions,
   FlatList,
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -40,16 +39,36 @@ const ONBOARDING_SLIDES: OnboardingSlide[] = [
 
 export function OnboardingScreen({ onComplete, onSkip }: OnboardingScreenProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [viewport, setViewport] = useState({ width: 0, height: 0 });
+  const [pagerHeight, setPagerHeight] = useState(0);
   const flatListRef = useRef<FlatList<OnboardingSlide>>(null);
-  const { width: screenWidth } = Dimensions.get('window');
+  const currentIndexRef = useRef(0);
+  const { width: screenWidth } = viewport;
 
   const isLastSlide = currentIndex === ONBOARDING_SLIDES.length - 1;
 
+  const handleLayout = (width: number, height: number) => {
+    setViewport((current) =>
+      current.width === width && current.height === height ? current : { width, height },
+    );
+  };
+
+  useEffect(() => {
+    flatListRef.current?.scrollToOffset({
+      offset: currentIndexRef.current * screenWidth,
+      animated: false,
+    });
+  }, [screenWidth]);
+
   const handleNext = () => {
-    if (currentIndex < ONBOARDING_SLIDES.length - 1) {
-      const nextIndex = currentIndex + 1;
-      flatListRef.current?.scrollToIndex({ index: nextIndex, animated: true });
+    if (currentIndexRef.current < ONBOARDING_SLIDES.length - 1) {
+      const nextIndex = currentIndexRef.current + 1;
+      currentIndexRef.current = nextIndex;
       setCurrentIndex(nextIndex);
+      flatListRef.current?.scrollToOffset({
+        offset: nextIndex * screenWidth,
+        animated: true,
+      });
     } else {
       onComplete?.();
     }
@@ -65,20 +84,24 @@ export function OnboardingScreen({ onComplete, onSkip }: OnboardingScreenProps) 
 
   const handleMomentumScrollEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const offsetX = event.nativeEvent.contentOffset.x;
-    const index = Math.round(offsetX / screenWidth);
-    if (index >= 0 && index < ONBOARDING_SLIDES.length && index !== currentIndex) {
+    const index = Math.max(
+      0,
+      Math.min(ONBOARDING_SLIDES.length - 1, Math.round(offsetX / screenWidth)),
+    );
+    if (index !== currentIndexRef.current) {
+      currentIndexRef.current = index;
       setCurrentIndex(index);
     }
   };
 
   return (
     <View style={styles.container}>
-      {/* 1. Shared Static Background (Does not move on swipe) */}
       <OnboardingBackground />
 
-      {/* 2. Foreground Content in SafeArea */}
-      <SafeAreaView style={styles.safeArea}>
-        {/* Top Header Bar with Skip Button */}
+      <SafeAreaView
+        style={styles.safeArea}
+        onLayout={({ nativeEvent: { layout } }) => handleLayout(layout.width, layout.height)}
+      >
         <View style={styles.headerBar}>
           <View style={styles.headerSpacer} />
           {!isLastSlide ? (
@@ -86,6 +109,8 @@ export function OnboardingScreen({ onComplete, onSkip }: OnboardingScreenProps) 
               onPress={handleSkip}
               hitSlop={{ top: 12, bottom: 12, left: 16, right: 16 }}
               style={({ pressed }) => [styles.skipButton, pressed && styles.skipButtonPressed]}
+              accessibilityRole="button"
+              accessibilityLabel="Skip onboarding"
             >
               <Text style={styles.skipText}>Skip</Text>
             </Pressable>
@@ -94,7 +119,6 @@ export function OnboardingScreen({ onComplete, onSkip }: OnboardingScreenProps) 
           )}
         </View>
 
-        {/* Horizontal Paging FlatList */}
         <FlatList
           ref={flatListRef}
           data={ONBOARDING_SLIDES}
@@ -103,18 +127,29 @@ export function OnboardingScreen({ onComplete, onSkip }: OnboardingScreenProps) 
           pagingEnabled
           showsHorizontalScrollIndicator={false}
           bounces={false}
+          decelerationRate="fast"
           onMomentumScrollEnd={handleMomentumScrollEnd}
           renderItem={({ item }) => (
-            <OnboardingItemView item={item} width={screenWidth} />
+            <OnboardingItemView
+              item={item}
+              width={screenWidth}
+              height={pagerHeight}
+              active={screenWidth > 0 && item.id === ONBOARDING_SLIDES[currentIndex].id}
+            />
           )}
           style={styles.pagerList}
-          contentContainerStyle={styles.pagerContent}
+          onLayout={({ nativeEvent: { layout } }) => {
+            setPagerHeight((current) => (current === layout.height ? current : layout.height));
+          }}
+          getItemLayout={(_, index) => ({
+            length: screenWidth,
+            offset: screenWidth * index,
+            index,
+          })}
         />
 
-        {/* Bottom Actions Area */}
         <View style={styles.bottomBar}>
           {!isLastSlide ? (
-            /* Screen 1 & 2: Left Pagination Dots + Right Arrow Button */
             <View style={styles.navRow}>
               <View style={styles.dotsWrapper}>
                 <PaginationDots
@@ -142,18 +177,9 @@ export function OnboardingScreen({ onComplete, onSkip }: OnboardingScreenProps) 
               </Pressable>
             </View>
           ) : (
-            /* Screen 3: Centered Pagination Dots + Full-width "Get Started" Button */
             <View style={styles.finalActionColumn}>
-              <View style={styles.centeredDotsWrapper}>
-                <PaginationDots
-                  total={ONBOARDING_SLIDES.length}
-                  activeIndex={currentIndex}
-                  align="center"
-                />
-              </View>
-
               <Pressable
-                onPress={onComplete}
+                onPress={handleNext}
                 style={({ pressed }) => [styles.getStartedButton, pressed && styles.buttonPressed]}
                 accessibilityRole="button"
                 accessibilityLabel="Get Started"
@@ -203,9 +229,6 @@ const styles = StyleSheet.create({
   pagerList: {
     flex: 1,
   },
-  pagerContent: {
-    alignItems: 'center',
-  },
   bottomBar: {
     paddingHorizontal: 28,
     paddingBottom: 24,
@@ -238,9 +261,6 @@ const styles = StyleSheet.create({
     width: '100%',
     alignItems: 'center',
   },
-  centeredDotsWrapper: {
-    marginBottom: 20,
-  },
   getStartedButton: {
     width: '100%',
     height: 54,
@@ -265,4 +285,3 @@ const styles = StyleSheet.create({
     opacity: 0.9,
   },
 });
-
