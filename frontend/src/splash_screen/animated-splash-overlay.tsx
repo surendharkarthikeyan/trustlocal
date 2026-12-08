@@ -19,7 +19,16 @@
 
 import * as SplashScreen from 'expo-splash-screen';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, StyleSheet, Image, Platform, type ViewProps } from 'react-native';
+import {
+  Animated,
+  Easing,
+  Image,
+  Platform,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type ViewProps,
+} from 'react-native';
 import Svg, {
   Defs,
   LinearGradient,
@@ -32,20 +41,14 @@ import Svg, {
   Rect,
   G,
   Text as SvgText,
-  Filter,
-  FeGaussianBlur,
 } from 'react-native-svg';
 
 // ─── SVG Viewport ─────────────────────────────────────────────────────────────
 const VW = 941;
 const VH = 1672;
 
-// ─── Animated SVG Elements ───────────────────────────────────────────────────
-const AnimatedG = Animated.createAnimatedComponent(G);
-const AnimatedCircle = Animated.createAnimatedComponent(Circle);
-const AnimatedEllipse = Animated.createAnimatedComponent(Ellipse);
+// ─── Animated SVG Element (pin shine only; all other layers use native driver) ─
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
-const AnimatedFeGaussianBlur = Animated.createAnimatedComponent(FeGaussianBlur);
 const useNativeDriver = Platform.OS !== 'web';
 
 type SplashLayerProps = {
@@ -159,7 +162,7 @@ function WebSplashOverlay() {
             <Path d="M470 589 L391.9 514.9 A113.5 113.5 0 1 1 548.1 514.9 Z" />
           </ClipPath>
           <ClipPath id="webSkyClip">
-            <Rect x={0} y={0} width={VW} height={900} />
+            <Rect x={0} y={0} width={VW} height={VH} />
           </ClipPath>
         </Defs>
 
@@ -170,7 +173,7 @@ function WebSplashOverlay() {
             x={0}
             y={-200}
             width={190}
-            height={1300}
+            height={VH + 400}
             fill="url(#webSweepGrad)"
             transform="skewX(-22)"
           />
@@ -232,17 +235,16 @@ function WebSplashOverlay() {
         style={StyleSheet.absoluteFill}
       >
         <Defs>
-          <LinearGradient id="webLocalGrad" x1={479} y1={0} x2={686} y2={0} gradientUnits="userSpaceOnUse">
+          <LinearGradient id="webLocalGrad" x1={472} y1={0} x2={679} y2={0} gradientUnits="userSpaceOnUse">
             <Stop offset="0" stopColor="#3a7ff5" />
             <Stop offset="1" stopColor="#4a3ff0" />
           </LinearGradient>
         </Defs>
         <SvgText
           id="trust-web-word-first"
-          x={258}
+          x={468}
           y={676}
-          textLength={209}
-          lengthAdjust="spacingAndGlyphs"
+          textAnchor="end"
           fontSize={80}
           fontWeight={800}
           fontFamily="PlusJakartaSans-ExtraBold"
@@ -252,10 +254,9 @@ function WebSplashOverlay() {
         </SvgText>
         <SvgText
           id="trust-web-word-second"
-          x={479}
+          x={472}
           y={676}
-          textLength={207}
-          lengthAdjust="spacingAndGlyphs"
+          textAnchor="start"
           fontSize={80}
           fontWeight={800}
           fontFamily="PlusJakartaSans-ExtraBold"
@@ -270,6 +271,10 @@ function WebSplashOverlay() {
 
 export function AnimatedSplashOverlay() {
   const [visible, setVisible] = useState(true);
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const svgScale = Math.max(screenWidth / VW, screenHeight / VH);
+  const boxW = VW * svgScale;
+  const boxH = VH * svgScale;
 
   // ── Native-driven values (GPU hardware accelerated at 60fps) ────────────────
   const bgScale = useRef(new Animated.Value(1.04)).current;
@@ -284,12 +289,10 @@ export function AnimatedSplashOverlay() {
   // Typography word rise (NATIVE DRIVER)
   const trustY = useRef(new Animated.Value(34)).current;
   const trustOpacity = useRef(new Animated.Value(0)).current;
-  const trustBlur = useRef(new Animated.Value(8)).current;
   const localY = useRef(new Animated.Value(34)).current;
   const localOpacity = useRef(new Animated.Value(0)).current;
-  const localBlur = useRef(new Animated.Value(8)).current;
 
-  // ── JS-driven values (Internal SVG parameters) ──────────────────────────────
+  // Ambient light, motes, ripples & inner pops (NATIVE DRIVER via static SVG layers)
   const sunOpacity = useRef(new Animated.Value(0)).current;
   const sweepX = useRef(new Animated.Value(-200)).current;
   const sweepOpacity = useRef(new Animated.Value(0)).current;
@@ -297,19 +300,19 @@ export function AnimatedSplashOverlay() {
   const haloOpacity = useRef(new Animated.Value(0)).current;
   const moteProgress = useRef(MOTES.map(() => new Animated.Value(0))).current;
 
-  // Ground ripples
+  // Ground ripples (NATIVE DRIVER)
   const rip1R = useRef(new Animated.Value(0.15)).current;
   const rip1Opacity = useRef(new Animated.Value(0)).current;
   const rip2R = useRef(new Animated.Value(0.15)).current;
   const rip2Opacity = useRef(new Animated.Value(0)).current;
 
-  // Pop-ins for inner logo layers
+  // Pop-ins for inner logo layers (NATIVE DRIVER)
   const innerScale = useRef(new Animated.Value(0.3)).current;
   const innerOpacity = useRef(new Animated.Value(0)).current;
   const houseScale = useRef(new Animated.Value(0.3)).current;
   const houseOpacity = useRef(new Animated.Value(0)).current;
 
-  // Pin shine
+  // Pin shine (tiny clipped SVG rect, runs only 1900ms-2800ms)
   const shineX = useRef(new Animated.Value(0)).current;
   const shineOpacity = useRef(new Animated.Value(0)).current;
 
@@ -326,6 +329,11 @@ export function AnimatedSplashOverlay() {
   }, [hideNativeSplash]);
 
   useEffect(() => {
+    if (Platform.OS === 'web') {
+      const timer = setTimeout(() => setVisible(false), 4050);
+      return () => clearTimeout(timer);
+    }
+
     // 1. Background zoom out (0ms to 3000ms) [NATIVE]
     const bgAnim = Animated.timing(bgScale, {
       toValue: 1.0,
@@ -339,23 +347,23 @@ export function AnimatedSplashOverlay() {
         toValue: 0.7,
         duration: 1350,
         easing: Easing.inOut(Easing.quad),
-        useNativeDriver: false,
+        useNativeDriver,
       }),
       Animated.timing(sunOpacity, {
         toValue: 0,
         duration: 1650,
         easing: Easing.inOut(Easing.quad),
-        useNativeDriver: false,
+        useNativeDriver,
       }),
     ]);
 
     const sweepAnim = Animated.parallel([
       Animated.timing(sweepX, {
-        toValue: 1300,
+        toValue: 1700,
         duration: 1300,
         delay: 700,
         easing: Easing.inOut(Easing.quad),
-        useNativeDriver: false,
+        useNativeDriver,
       }),
       Animated.sequence([
         Animated.delay(700),
@@ -363,19 +371,19 @@ export function AnimatedSplashOverlay() {
           toValue: 1,
           duration: 325,
           easing: Easing.linear,
-          useNativeDriver: false,
+          useNativeDriver,
         }),
         Animated.timing(sweepOpacity, {
           toValue: 1,
           duration: 650,
           easing: Easing.linear,
-          useNativeDriver: false,
+          useNativeDriver,
         }),
         Animated.timing(sweepOpacity, {
           toValue: 0,
           duration: 325,
           easing: Easing.linear,
-          useNativeDriver: false,
+          useNativeDriver,
         }),
       ]),
     ]);
@@ -387,7 +395,7 @@ export function AnimatedSplashOverlay() {
           toValue: 1.25,
           duration: 1900,
           easing: Easing.out(Easing.quad),
-          useNativeDriver: false,
+          useNativeDriver,
         }),
       ]),
       Animated.sequence([
@@ -396,13 +404,13 @@ export function AnimatedSplashOverlay() {
           toValue: 0.95,
           duration: 665,
           easing: Easing.out(Easing.quad),
-          useNativeDriver: false,
+          useNativeDriver,
         }),
         Animated.timing(haloOpacity, {
           toValue: 0,
           duration: 1235,
           easing: Easing.out(Easing.quad),
-          useNativeDriver: false,
+          useNativeDriver,
         }),
       ]),
     ]);
@@ -413,7 +421,7 @@ export function AnimatedSplashOverlay() {
         duration: mote.duration * 1000,
         delay: mote.delay * 1000,
         easing: Easing.out(Easing.quad),
-        useNativeDriver: false,
+        useNativeDriver,
       }),
     );
 
@@ -517,7 +525,7 @@ export function AnimatedSplashOverlay() {
       }),
     ]);
 
-    // 4. Pond Ripples (expanding from point of impact at 470, 598)
+    // 4. Pond Ripples (expanding from point of impact at 470, 598) [NATIVE]
     // Ripple 1: triggered at 920ms exactly when the pin hits the surface
     const rip1Anim = Animated.parallel([
       Animated.timing(rip1R, {
@@ -525,12 +533,12 @@ export function AnimatedSplashOverlay() {
         duration: 1000,
         delay: 920,
         easing: Easing.out(Easing.quad),
-        useNativeDriver: false,
+        useNativeDriver,
       }),
       Animated.sequence([
         Animated.delay(920),
-        Animated.timing(rip1Opacity, { toValue: 0.55, duration: 40, useNativeDriver: false }),
-        Animated.timing(rip1Opacity, { toValue: 0, duration: 960, easing: Easing.out(Easing.quad), useNativeDriver: false }),
+        Animated.timing(rip1Opacity, { toValue: 0.55, duration: 40, useNativeDriver }),
+        Animated.timing(rip1Opacity, { toValue: 0, duration: 960, easing: Easing.out(Easing.quad), useNativeDriver }),
       ]),
     ]);
 
@@ -541,12 +549,12 @@ export function AnimatedSplashOverlay() {
         duration: 1000,
         delay: 1100,
         easing: Easing.out(Easing.quad),
-        useNativeDriver: false,
+        useNativeDriver,
       }),
       Animated.sequence([
         Animated.delay(1100),
-        Animated.timing(rip2Opacity, { toValue: 0.55, duration: 40, useNativeDriver: false }),
-        Animated.timing(rip2Opacity, { toValue: 0, duration: 960, easing: Easing.out(Easing.quad), useNativeDriver: false }),
+        Animated.timing(rip2Opacity, { toValue: 0.55, duration: 40, useNativeDriver }),
+        Animated.timing(rip2Opacity, { toValue: 0, duration: 960, easing: Easing.out(Easing.quad), useNativeDriver }),
       ]),
     ]);
 
@@ -566,13 +574,6 @@ export function AnimatedSplashOverlay() {
         easing: Easing.bezier(0.2, 0.8, 0.2, 1),
         useNativeDriver,
       }),
-      Animated.timing(trustBlur, {
-        toValue: 0,
-        duration: 700,
-        delay: 1450,
-        easing: Easing.bezier(0.2, 0.8, 0.2, 1),
-        useNativeDriver: false,
-      }),
     ]);
 
     const localRiseAnim = Animated.parallel([
@@ -590,48 +591,41 @@ export function AnimatedSplashOverlay() {
         easing: Easing.bezier(0.2, 0.8, 0.2, 1),
         useNativeDriver,
       }),
-      Animated.timing(localBlur, {
-        toValue: 0,
-        duration: 700,
-        delay: 1600,
-        easing: Easing.bezier(0.2, 0.8, 0.2, 1),
-        useNativeDriver: false,
-      }),
     ]);
 
-    // 7. Inner white silhouette pop: delay 1050ms, duration 500ms
+    // 7. Inner white silhouette pop: delay 1050ms, duration 500ms [NATIVE]
     const innerPopAnim = Animated.parallel([
       Animated.timing(innerScale, {
         toValue: 1,
         duration: 500,
         delay: 1050,
         easing: Easing.bezier(0.34, 1.56, 0.64, 1),
-        useNativeDriver: false,
+        useNativeDriver,
       }),
       Animated.timing(innerOpacity, {
         toValue: 1,
         duration: 300,
         delay: 1050,
         easing: Easing.out(Easing.quad),
-        useNativeDriver: false,
+        useNativeDriver,
       }),
     ]);
 
-    // 8. Blue house pop: delay 1220ms, duration 500ms
+    // 8. Blue house pop: delay 1220ms, duration 500ms [NATIVE]
     const housePopAnim = Animated.parallel([
       Animated.timing(houseScale, {
         toValue: 1,
         duration: 500,
         delay: 1220,
         easing: Easing.bezier(0.34, 1.56, 0.64, 1),
-        useNativeDriver: false,
+        useNativeDriver,
       }),
       Animated.timing(houseOpacity, {
         toValue: 1,
         duration: 300,
         delay: 1220,
         easing: Easing.out(Easing.quad),
-        useNativeDriver: false,
+        useNativeDriver,
       }),
     ]);
 
@@ -661,7 +655,7 @@ export function AnimatedSplashOverlay() {
       useNativeDriver,
     });
 
-    Animated.parallel([
+    const composite = Animated.parallel([
       bgAnim,
       sunAnim,
       sweepAnim,
@@ -679,11 +673,16 @@ export function AnimatedSplashOverlay() {
       innerPopAnim,
       housePopAnim,
       shineAnim,
-    ]).start(({ finished }) => {
+    ]);
+    composite.start(({ finished }) => {
       if (finished) {
         setVisible(false);
       }
     });
+
+    return () => {
+      composite.stop();
+    };
   }, [
     bgScale,
     pinOpacity,
@@ -692,10 +691,8 @@ export function AnimatedSplashOverlay() {
     pinScaleY,
     trustY,
     trustOpacity,
-    trustBlur,
     localY,
     localOpacity,
-    localBlur,
     overlayOpacity,
     sunOpacity,
     sweepX,
@@ -741,280 +738,380 @@ export function AnimatedSplashOverlay() {
         />
       </SplashLayer>
 
-      {/* ── Ambient light, particles, and water ripples ─────────────────────── */}
-      <Svg
-        viewBox={`0 0 ${VW} ${VH}`}
-        preserveAspectRatio="xMidYMid slice"
-        style={StyleSheet.absoluteFill}
+      {/* ── Scaled SVG-aligned viewport (exact match for xMidYMid slice) ────── */}
+      <View
+        style={{
+          position: 'absolute',
+          width: boxW,
+          height: boxH,
+          left: (screenWidth - boxW) / 2,
+          top: (screenHeight - boxH) / 2,
+        }}
       >
-        <Defs>
-          <RadialGradient id="sunGrad" cx={590} cy={1100} r={300} gradientUnits="userSpaceOnUse">
-            <Stop offset="0" stopColor="#ffe3a8" stopOpacity={0.9} />
-            <Stop offset="0.45" stopColor="#ffb98a" stopOpacity={0.35} />
-            <Stop offset="1" stopColor="#ffb98a" stopOpacity={0} />
-          </RadialGradient>
-          <RadialGradient id="haloGrad" cx={470} cy={455} r={210} gradientUnits="userSpaceOnUse">
-            <Stop offset="0" stopColor="#ffffff" stopOpacity={0.95} />
-            <Stop offset="0.5" stopColor="#dfe4ff" stopOpacity={0.5} />
-            <Stop offset="1" stopColor="#ffffff" stopOpacity={0} />
-          </RadialGradient>
-          <LinearGradient id="sweepGrad" x1="0" y1="0" x2="1" y2="0">
-            <Stop offset="0" stopColor="#ffffff" stopOpacity={0} />
-            <Stop offset="0.5" stopColor="#ffffff" stopOpacity={0.4} />
-            <Stop offset="1" stopColor="#ffffff" stopOpacity={0} />
-          </LinearGradient>
-          <RadialGradient id="moteGrad" cx="50%" cy="50%" r="50%">
-            <Stop offset="0" stopColor="#ffffff" stopOpacity={1} />
-            <Stop offset="1" stopColor="#ffffff" stopOpacity={0} />
-          </RadialGradient>
-          <ClipPath id="skyClip">
-            <Rect x={0} y={0} width={VW} height={900} />
-          </ClipPath>
-        </Defs>
+        {/* Ambient sun glow (NATIVE DRIVER) */}
+        <Animated.View
+          style={{
+            position: 'absolute',
+            left: (590 - 300) * svgScale,
+            top: (1100 - 300) * svgScale,
+            width: 600 * svgScale,
+            height: 600 * svgScale,
+            opacity: sunOpacity,
+          }}
+        >
+          <Svg viewBox="290 800 600 600" style={StyleSheet.absoluteFill}>
+            <Defs>
+              <RadialGradient id="sunGrad" cx={590} cy={1100} r={300} gradientUnits="userSpaceOnUse">
+                <Stop offset="0" stopColor="#ffe3a8" stopOpacity={0.9} />
+                <Stop offset="0.45" stopColor="#ffb98a" stopOpacity={0.35} />
+                <Stop offset="1" stopColor="#ffb98a" stopOpacity={0} />
+              </RadialGradient>
+            </Defs>
+            <Circle cx={590} cy={1100} r={300} fill="url(#sunGrad)" />
+          </Svg>
+        </Animated.View>
 
-        <AnimatedCircle
-          cx={590}
-          cy={1100}
-          r={300}
-          fill="url(#sunGrad)"
-          opacity={sunOpacity}
-        />
-        <G clipPath="url(#skyClip)">
-          <AnimatedRect
-            x={sweepX}
-            y={-200}
-            width={190}
-            height={1300}
-            fill="url(#sweepGrad)"
-            opacity={sweepOpacity}
-            transform="skewX(-22)"
-          />
-        </G>
+        {/* Full-screen light sweep (NATIVE DRIVER) */}
+        <Animated.View
+          style={{
+            position: 'absolute',
+            left: -800 * svgScale,
+            top: -200 * svgScale,
+            width: 1100 * svgScale,
+            height: (VH + 400) * svgScale,
+            opacity: sweepOpacity,
+            transform: [
+              {
+                translateX: sweepX.interpolate({
+                  inputRange: [-200, 1700],
+                  outputRange: [-200 * svgScale, 1700 * svgScale],
+                }),
+              },
+            ],
+          }}
+        >
+          <Svg viewBox={`-800 -200 1100 ${VH + 400}`} style={StyleSheet.absoluteFill}>
+            <Defs>
+              <LinearGradient id="sweepGrad" x1="0" y1="0" x2="1" y2="0">
+                <Stop offset="0" stopColor="#ffffff" stopOpacity={0} />
+                <Stop offset="0.5" stopColor="#ffffff" stopOpacity={0.4} />
+                <Stop offset="1" stopColor="#ffffff" stopOpacity={0} />
+              </LinearGradient>
+            </Defs>
+            <Rect
+              x={0}
+              y={-200}
+              width={190}
+              height={VH + 400}
+              fill="url(#sweepGrad)"
+              transform="skewX(-22)"
+            />
+          </Svg>
+        </Animated.View>
+
+        {/* Floating motes (NATIVE DRIVER, pre-rasterized static circles) */}
         {MOTES.map((mote, index) => {
           const progress = moteProgress[index];
+          const size = Math.max(1, Math.ceil(mote.radius * 2 * svgScale));
+          const isGrad = index % 3 !== 0;
 
           return (
-            <AnimatedCircle
+            <Animated.View
               key={index}
-              cx={mote.cx}
-              cy={progress.interpolate({
-                inputRange: [0, 1],
-                outputRange: [mote.cy, mote.cy - 110],
-              })}
-              r={mote.radius}
-              fill={mote.fill}
-              fillOpacity={mote.fillOpacity}
-              opacity={progress.interpolate({
-                inputRange: [0, 0.3, 1],
-                outputRange: [0, 0.9, 0],
-              })}
-            />
+              style={{
+                position: 'absolute',
+                left: (mote.cx - mote.radius) * svgScale,
+                top: (mote.cy - mote.radius) * svgScale,
+                width: size,
+                height: size,
+                opacity: progress.interpolate({
+                  inputRange: [0, 0.3, 1],
+                  outputRange: [0, 0.9, 0],
+                }),
+                transform: [
+                  {
+                    translateY: progress.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0, -110 * svgScale],
+                    }),
+                  },
+                ],
+              }}
+            >
+              <Svg viewBox={`0 0 ${mote.radius * 2} ${mote.radius * 2}`} style={StyleSheet.absoluteFill}>
+                {isGrad && (
+                  <Defs>
+                    <RadialGradient id={`moteGrad-${index}`} cx="50%" cy="50%" r="50%">
+                      <Stop offset="0" stopColor="#ffffff" stopOpacity={1} />
+                      <Stop offset="1" stopColor="#ffffff" stopOpacity={0} />
+                    </RadialGradient>
+                  </Defs>
+                )}
+                <Circle
+                  cx={mote.radius}
+                  cy={mote.radius}
+                  r={mote.radius}
+                  fill={isGrad ? `url(#moteGrad-${index})` : '#ffe2a8'}
+                  fillOpacity={mote.fillOpacity}
+                />
+              </Svg>
+            </Animated.View>
           );
         })}
-        <AnimatedCircle
-          cx={470}
-          cy={455}
-          r={Animated.multiply(haloScale, 210)}
-          fill="url(#haloGrad)"
-          opacity={haloOpacity}
-        />
 
-        {/* Ripple 1 */}
-        <AnimatedEllipse
-          cx={470}
-          cy={598}
-          rx={Animated.multiply(rip1R, 60)}
-          ry={Animated.multiply(rip1R, 16)}
-          fill="none"
-          stroke="#6a6df5"
-          strokeWidth={3}
-          opacity={rip1Opacity}
-        />
-
-        {/* Ripple 2 */}
-        <AnimatedEllipse
-          cx={470}
-          cy={598}
-          rx={Animated.multiply(rip2R, 60)}
-          ry={Animated.multiply(rip2R, 16)}
-          fill="none"
-          stroke="#6a6df5"
-          strokeWidth={3}
-          opacity={rip2Opacity}
-        />
-      </Svg>
-
-      {/* ── Pin Layer (NATIVE WATER-DROPLET IMPACT SQUASH & BOUNCE) ───────── */}
-      <SplashLayer
-        className="trust-splash-pin"
-        style={[
-          StyleSheet.absoluteFill,
-          {
-            opacity: pinOpacity,
-            transform: [
-              { translateY: pinY },
-              { scaleX: pinScaleX },
-              { scaleY: pinScaleY },
-            ],
-          },
-        ]}
-      >
-        <Svg
-          viewBox={`0 0 ${VW} ${VH}`}
-          preserveAspectRatio="xMidYMid slice"
-          style={StyleSheet.absoluteFill}
+        {/* Pin halo (NATIVE DRIVER) */}
+        <Animated.View
+          style={{
+            position: 'absolute',
+            left: (470 - 210) * svgScale,
+            top: (455 - 210) * svgScale,
+            width: 420 * svgScale,
+            height: 420 * svgScale,
+            opacity: haloOpacity,
+            transform: [{ scale: haloScale }],
+          }}
         >
-          <Defs>
-            {/* Pin linear gradient: #2f8bff -> #5a34f0 */}
-            <LinearGradient id="pinGrad" gradientUnits="userSpaceOnUse" x1={357} y1={330} x2={580} y2={590}>
-              <Stop offset="0" stopColor="#2f8bff" />
-              <Stop offset="1" stopColor="#5a34f0" />
-            </LinearGradient>
+          <Svg viewBox="260 245 420 420" style={StyleSheet.absoluteFill}>
+            <Defs>
+              <RadialGradient id="haloGrad" cx={470} cy={455} r={210} gradientUnits="userSpaceOnUse">
+                <Stop offset="0" stopColor="#ffffff" stopOpacity={0.95} />
+                <Stop offset="0.5" stopColor="#dfe4ff" stopOpacity={0.5} />
+                <Stop offset="1" stopColor="#ffffff" stopOpacity={0} />
+              </RadialGradient>
+            </Defs>
+            <Circle cx={470} cy={455} r={210} fill="url(#haloGrad)" />
+          </Svg>
+        </Animated.View>
 
-            {/* Inner house gradient matching logo.png */}
-            <LinearGradient id="houseGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <Stop offset="0" stopColor="#3365fb" />
-              <Stop offset="1" stopColor="#4a3ffc" />
-            </LinearGradient>
+        {/* Ripple 1 (NATIVE DRIVER) */}
+        <Animated.View
+          style={{
+            position: 'absolute',
+            left: (470 - 70) * svgScale,
+            top: (598 - 26) * svgScale,
+            width: 140 * svgScale,
+            height: 52 * svgScale,
+            opacity: rip1Opacity,
+            transform: [{ scale: rip1R }],
+          }}
+        >
+          <Svg viewBox="0 0 140 52" style={StyleSheet.absoluteFill}>
+            <Ellipse cx={70} cy={26} rx={60} ry={16} fill="none" stroke="#6a6df5" strokeWidth={3} />
+          </Svg>
+        </Animated.View>
 
-            {/* Shine linear gradient for pin */}
-            <LinearGradient id="shineGrad" x1="0" y1="0" x2="1" y2="0">
-              <Stop offset="0" stopColor="#ffffff" stopOpacity="0" />
-              <Stop offset="0.5" stopColor="#ffffff" stopOpacity="0.6" />
-              <Stop offset="1" stopColor="#ffffff" stopOpacity="0" />
-            </LinearGradient>
+        {/* Ripple 2 (NATIVE DRIVER) */}
+        <Animated.View
+          style={{
+            position: 'absolute',
+            left: (470 - 70) * svgScale,
+            top: (598 - 26) * svgScale,
+            width: 140 * svgScale,
+            height: 52 * svgScale,
+            opacity: rip2Opacity,
+            transform: [{ scale: rip2R }],
+          }}
+        >
+          <Svg viewBox="0 0 140 52" style={StyleSheet.absoluteFill}>
+            <Ellipse cx={70} cy={26} rx={60} ry={16} fill="none" stroke="#6a6df5" strokeWidth={3} />
+          </Svg>
+        </Animated.View>
 
-            {/* Pin clip path for shine */}
-            <ClipPath id="pinClip">
-              <Path d="M470 589 L391.9 514.9 A113.5 113.5 0 1 1 548.1 514.9 Z" />
-            </ClipPath>
-          </Defs>
+        {/* ── Pin Layer (NATIVE WATER-DROPLET IMPACT SQUASH & BOUNCE) ─────── */}
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              transformOrigin: '50% 35.23%',
+              opacity: pinOpacity,
+              transform: [
+                {
+                  translateY: pinY.interpolate({
+                    inputRange: [-240, 0],
+                    outputRange: [-240 * svgScale, 0],
+                  }),
+                },
+                { scaleX: pinScaleX },
+                { scaleY: pinScaleY },
+              ],
+            },
+          ]}
+        >
+          {/* Pin body + clipped shine */}
+          <Svg
+            viewBox="345 310 250 295"
+            style={{
+              position: 'absolute',
+              left: 345 * svgScale,
+              top: 310 * svgScale,
+              width: 250 * svgScale,
+              height: 295 * svgScale,
+            }}
+          >
+            <Defs>
+              {/* Pin linear gradient: #2f8bff -> #5a34f0 */}
+              <LinearGradient id="pinGrad" gradientUnits="userSpaceOnUse" x1={357} y1={330} x2={580} y2={590}>
+                <Stop offset="0" stopColor="#2f8bff" />
+                <Stop offset="1" stopColor="#5a34f0" />
+              </LinearGradient>
 
-          {/* Map pin body */}
-          <Path
-            d="M470 589 L391.9 514.9 A113.5 113.5 0 1 1 548.1 514.9 Z"
-            fill="url(#pinGrad)"
-            stroke="url(#pinGrad)"
-            strokeWidth={6}
-            strokeLinejoin="round"
-          />
+              {/* Shine linear gradient for pin */}
+              <LinearGradient id="shineGrad" x1="0" y1="0" x2="1" y2="0">
+                <Stop offset="0" stopColor="#ffffff" stopOpacity="0" />
+                <Stop offset="0.5" stopColor="#ffffff" stopOpacity="0.6" />
+                <Stop offset="1" stopColor="#ffffff" stopOpacity="0" />
+              </LinearGradient>
 
-          <G clipPath="url(#pinClip)">
-            <AnimatedRect
-              x={Animated.add(shineX, 330)}
-              y={300}
-              width={70}
-              height={320}
-              fill="url(#shineGrad)"
-              opacity={shineOpacity}
-              transform="skewX(-20)"
+              {/* Pin clip path for shine */}
+              <ClipPath id="pinClip">
+                <Path d="M470 589 L391.9 514.9 A113.5 113.5 0 1 1 548.1 514.9 Z" />
+              </ClipPath>
+            </Defs>
+
+            {/* Map pin body */}
+            <Path
+              d="M470 589 L391.9 514.9 A113.5 113.5 0 1 1 548.1 514.9 Z"
+              fill="url(#pinGrad)"
+              stroke="url(#pinGrad)"
+              strokeWidth={6}
+              strokeLinejoin="round"
             />
-          </G>
 
-          {/* Inner white silhouette + chimney matching exact logo.png (pop animation centered at 470, 443) */}
-          <G transform="translate(470 443)">
-            <AnimatedG scale={innerScale} opacity={innerOpacity}>
+            <G clipPath="url(#pinClip)">
+              <AnimatedRect
+                x={Animated.add(shineX, 330)}
+                y={300}
+                width={70}
+                height={320}
+                fill="url(#shineGrad)"
+                opacity={shineOpacity}
+                transform="skewX(-20)"
+              />
+            </G>
+          </Svg>
+
+          {/* Inner white silhouette + chimney (NATIVE DRIVER pop centered at 470, 443) */}
+          <Animated.View
+            style={{
+              position: 'absolute',
+              left: (470 - 70) * svgScale,
+              top: (443 - 70) * svgScale,
+              width: 140 * svgScale,
+              height: 140 * svgScale,
+              opacity: innerOpacity,
+              transform: [{ scale: innerScale }],
+            }}
+          >
+            <Svg viewBox="-70 -70 140 140" style={StyleSheet.absoluteFill}>
               <Path
                 d="M -0.9 -64.4 C -2.6 -64.1 -4.9 -63.2 -6.4 -62.2 C -7.7 -61.3 -11.9 -57.8 -22.9 -48.3 C -26.7 -45.1 -33.2 -39.5 -37.4 -35.8 C -53.1 -22.4 -54.0 -21.5 -56.2 -18.1 C -65.0 -4.7 -64.6 18.2 -55.4 34.3 C -52.3 39.7 -49.4 43.5 -45.0 47.9 C -36.0 57.0 -25.4 62.0 -10.6 64.3 C -7.6 64.7 -6.2 64.8 -0.0 64.8 C 6.5 64.8 7.3 64.8 10.9 64.2 C 25.9 61.7 36.7 56.4 46.4 46.7 C 53.4 39.7 58.0 32.3 61.0 23.1 C 65.0 10.9 64.6 -3.6 59.8 -13.8 C 58.3 -17.1 56.4 -19.8 53.2 -23.0 L 50.3 -26.0 50.2 -33.7 C 50.1 -42.3 50.1 -42.1 48.5 -43.8 C 47.0 -45.2 45.9 -45.5 42.5 -45.5 C 39.1 -45.5 38.4 -45.3 36.7 -43.7 C 35.6 -42.7 34.8 -41.1 34.8 -39.7 C 34.8 -39.0 35.3 -38.6 24.0 -48.8 C 10.4 -61.1 9.2 -62.1 6.8 -63.3 C 4.6 -64.4 1.4 -64.8 -0.9 -64.4 Z"
                 fill="#ffffff"
               />
-            </AnimatedG>
-          </G>
+            </Svg>
+          </Animated.View>
 
-          {/* Inner blue house + door matching exact logo.png (pop animation centered at 470, 443) */}
-          <G transform="translate(470 443)">
-            <AnimatedG scale={houseScale} opacity={houseOpacity}>
+          {/* Inner blue house + door (NATIVE DRIVER pop centered at 470, 443) */}
+          <Animated.View
+            style={{
+              position: 'absolute',
+              left: (470 - 40) * svgScale,
+              top: (443 - 40) * svgScale,
+              width: 80 * svgScale,
+              height: 80 * svgScale,
+              opacity: houseOpacity,
+              transform: [{ scale: houseScale }],
+            }}
+          >
+            <Svg viewBox="-40 -40 80 80" style={StyleSheet.absoluteFill}>
+              <Defs>
+                <LinearGradient id="houseGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <Stop offset="0" stopColor="#3365fb" />
+                  <Stop offset="1" stopColor="#4a3ffc" />
+                </LinearGradient>
+              </Defs>
               <Path
                 d="M -1.0 -27.6 C -1.5 -27.3 -2.9 -26.2 -4.2 -25.1 C -5.6 -24.0 -8.1 -21.9 -9.8 -20.5 C -11.5 -19.1 -14.0 -17.1 -15.3 -16.0 C -16.6 -14.9 -20.4 -11.8 -23.7 -9.1 C -27.0 -6.4 -30.4 -3.7 -31.2 -3.0 C -33.3 -1.3 -33.6 -0.5 -32.9 1.0 C -32.3 2.1 -30.8 2.5 -28.2 2.4 L -26.0 2.2 -26.0 16.2 C -25.9 29.1 -25.9 30.3 -25.5 31.0 C -24.6 32.6 -24.3 32.6 -15.8 32.6 L -8.2 32.6 -7.6 31.9 L -7.0 31.3 -7.0 24.4 C -7.0 16.8 -7.0 16.7 -5.5 15.8 C -4.8 15.4 -4.1 15.3 -0.4 15.2 C 4.8 15.1 5.6 15.2 6.7 16.1 L 7.5 16.8 7.7 24.0 C 7.8 31.2 7.8 31.3 8.3 31.8 C 8.9 32.4 8.9 32.4 16.5 32.4 C 23.9 32.4 24.2 32.4 24.9 31.9 C 26.5 30.7 26.4 31.2 26.4 15.8 L 26.4 2.0 29.2 2.0 C 32.3 2.0 33.1 1.7 33.6 0.5 C 34.3 -1.1 33.8 -1.7 27.1 -7.3 C 24.3 -9.8 9.7 -22.3 6.8 -24.8 C 3.2 -27.9 2.8 -28.1 1.2 -28.1 C 0.2 -28.1 -0.4 -28.0 -1.0 -27.6 Z"
                 fill="url(#houseGrad)"
               />
-            </AnimatedG>
-          </G>
-        </Svg>
-      </SplashLayer>
+            </Svg>
+          </Animated.View>
+        </Animated.View>
 
-      {/* ── Typography: delayed word-by-word rise from the template ────────── */}
-      <SplashLayer
-        className="trust-splash-word-trust"
-        style={[
-          StyleSheet.absoluteFill,
-          {
-            opacity: trustOpacity,
-            transform: [{ translateY: trustY }],
-          },
-        ]}
-      >
-        <Svg
-          viewBox={`0 0 ${VW} ${VH}`}
-          preserveAspectRatio="xMidYMid slice"
-          style={StyleSheet.absoluteFill}
+        {/* ── Typography: delayed word-by-word rise (NATIVE DRIVER) ────────── */}
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              opacity: trustOpacity,
+              transform: [
+                {
+                  translateY: trustY.interpolate({
+                    inputRange: [0, 34],
+                    outputRange: [0, 34 * svgScale],
+                  }),
+                },
+              ],
+            },
+          ]}
         >
-          <Defs>
-            <Filter id="trustTextBlur">
-              <AnimatedFeGaussianBlur stdDeviation={trustBlur} />
-            </Filter>
-          </Defs>
-          <SvgText
-            x={258}
-            y={676}
-            textLength={209}
-            lengthAdjust="spacingAndGlyphs"
-            fontSize={80}
-            fontFamily="PlusJakartaSans-ExtraBold"
-            fontWeight={800}
-            fill="#0b0d3b"
-            filter="url(#trustTextBlur)"
-          >
-            Trust
-          </SvgText>
-        </Svg>
-      </SplashLayer>
-      <SplashLayer
-        className="trust-splash-word-local"
-        style={[
-          StyleSheet.absoluteFill,
-          {
-            opacity: localOpacity,
-            transform: [{ translateY: localY }],
-          },
-        ]}
-      >
-        <Svg
-          viewBox={`0 0 ${VW} ${VH}`}
-          preserveAspectRatio="xMidYMid slice"
-          style={StyleSheet.absoluteFill}
-        >
-          <Defs>
-            <Filter id="localTextBlur">
-              <AnimatedFeGaussianBlur stdDeviation={localBlur} />
-            </Filter>
-            <LinearGradient
-              id="localGrad"
-              x1={479}
-              y1={0}
-              x2={686}
-              y2={0}
-              gradientUnits="userSpaceOnUse"
+          <Svg viewBox={`0 0 ${VW} ${VH}`} style={StyleSheet.absoluteFill}>
+            <SvgText
+              x={468}
+              y={676}
+              textAnchor="end"
+              fontSize={80}
+              fontFamily="PlusJakartaSans-ExtraBold"
+              fontWeight={800}
+              fill="#0b0d3b"
             >
-              <Stop offset="0" stopColor="#3a7ff5" />
-              <Stop offset="1" stopColor="#4a3ff0" />
-            </LinearGradient>
-          </Defs>
-          <SvgText
-            x={479}
-            y={676}
-            textLength={207}
-            lengthAdjust="spacingAndGlyphs"
-            fontSize={80}
-            fontFamily="PlusJakartaSans-ExtraBold"
-            fontWeight={800}
-            fill="url(#localGrad)"
-            filter="url(#localTextBlur)"
-          >
-            Local
-          </SvgText>
-        </Svg>
-      </SplashLayer>
+              Trust
+            </SvgText>
+          </Svg>
+        </Animated.View>
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              opacity: localOpacity,
+              transform: [
+                {
+                  translateY: localY.interpolate({
+                    inputRange: [0, 34],
+                    outputRange: [0, 34 * svgScale],
+                  }),
+                },
+              ],
+            },
+          ]}
+        >
+          <Svg viewBox={`0 0 ${VW} ${VH}`} style={StyleSheet.absoluteFill}>
+            <Defs>
+              <LinearGradient
+                id="localGrad"
+                x1={472}
+                y1={0}
+                x2={679}
+                y2={0}
+                gradientUnits="userSpaceOnUse"
+              >
+                <Stop offset="0" stopColor="#3a7ff5" />
+                <Stop offset="1" stopColor="#4a3ff0" />
+              </LinearGradient>
+            </Defs>
+            <SvgText
+              x={472}
+              y={676}
+              textAnchor="start"
+              fontSize={80}
+              fontFamily="PlusJakartaSans-ExtraBold"
+              fontWeight={800}
+              fill="url(#localGrad)"
+            >
+              Local
+            </SvgText>
+          </Svg>
+        </Animated.View>
+      </View>
     </SplashLayer>
   );
 }
@@ -1023,6 +1120,7 @@ const styles = StyleSheet.create({
   overlay: {
     ...StyleSheet.absoluteFill,
     zIndex: 9999,
+    overflow: 'hidden',
     backgroundColor: '#e7ecfd',
   },
   fullscreen: {
